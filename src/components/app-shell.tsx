@@ -5,7 +5,7 @@ import Image from "next/image";
 import { usePathname, useRouter } from "next/navigation";
 import { createContext, ReactNode, useContext, useEffect, useMemo, useState } from "react";
 import { BookOpen, GraduationCap, Home, LogOut, ShieldCheck, Trophy, UserRound } from "lucide-react";
-import { ApiError, gasAction } from "@/lib/api";
+import { ApiError, gasAction, readGasStagingFromUrl } from "@/lib/api";
 import { CharacterImage, StudentCharacterName } from "@/components/character-art";
 import { clearSessionToken, readSessionToken } from "@/lib/session";
 
@@ -25,6 +25,11 @@ export default function AppShell({ children, audience, title }: { children: Reac
   const updateSessionUser = (patch: Partial<SessionUser>) => setUser((current) => current ? { ...current, ...patch } : current);
 
   useEffect(() => {
+    // Tangkap ?gas=staging di sini (bukan hanya di dashboard): AppShell
+    // render sebelum anak-anaknya, dan saat belum login anak (dashboard)
+    // tidak pernah mount — jadi flag staging akan hilang kalau hanya dibaca
+    // di dashboard. Dibaca di sini, flag tersimpan sebelum redirect /masuk.
+    readGasStagingFromUrl();
     let active = true;
     const token = readSessionToken();
     if (!token) {
