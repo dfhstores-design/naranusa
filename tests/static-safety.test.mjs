@@ -75,8 +75,9 @@ test("profile character selection and practice source clusters use the v6 server
   assert.match(cache, /"subjects\.list"/);
   assert.match(cache, /sessionStorage/);
   assert.doesNotMatch(cache, /localStorage/);
-  // Hanya Kelas 4 yang terbuka; kartu jenjang baru dorman sampai ada yang baru.
-  assert.match(jenjang, /JENJANG_TERSEDIA: number\[\] = \[4\]/);
+  // Kelas 4 + Kelas 6 terbuka (TKA Kelas 6 masih uji coba, staging-only);
+  // kartu jenjang baru dorman sampai ada jenjang baru lagi.
+  assert.match(jenjang, /JENJANG_TERSEDIA: number\[\] = \[4, 6\]/);
   assert.match(curriculum, /teknologi-informasi-komunikasi/);
   for (const id of ["tik-berpikir-komputasional", "tik-teknologi-informasi", "tik-sistem-komputer", "tik-jaringan-internet", "tik-analisis-data", "tik-algoritma", "tik-dampak-sosial", "tik-praktik-lintas-bidang"]) {
     assert.match(curriculum, new RegExp(id));
