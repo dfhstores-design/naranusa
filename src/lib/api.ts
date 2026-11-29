@@ -3,6 +3,45 @@ import { clearSessionToken } from "@/lib/session";
 export const GAS_ENDPOINT =
   "https://script.google.com/macros/s/AKfycby7vl0iYoN02nvmdmnr_B8ubWxXOF-mZpf4MSuGC22LtjKknr9j9XnoYFe4m-fqdA-n/exec";
 
+export const GAS_ENDPOINT_STAGING =
+  "https://script.google.com/macros/s/AKfycbwlOwqllQymZdp6LWkTUUI9OyiU5guxx2_RqspY7zmetSv-z40h8E3kg8lg_KLo7zk/exec";
+
+const GAS_STAGING_KEY = "naranusa-gas";
+
+export function isGasStaging(): boolean {
+  if (typeof window === "undefined") return false;
+  try {
+    return window.localStorage.getItem(GAS_STAGING_KEY) === "staging";
+  } catch {
+    return false;
+  }
+}
+
+export function setGasStaging(v: boolean): void {
+  if (typeof window === "undefined") return;
+  try {
+    if (v) window.localStorage.setItem(GAS_STAGING_KEY, "staging");
+    else window.localStorage.removeItem(GAS_STAGING_KEY);
+  } catch {
+    /* mode privat bisa melempar */
+  }
+}
+
+export function readGasStagingFromUrl(): void {
+  if (typeof window === "undefined") return;
+  try {
+    const url = new URL(window.location.href);
+    const gas = url.searchParams.get("gas");
+    if (gas !== "staging" && gas !== "produksi") return;
+    setGasStaging(gas === "staging");
+    url.searchParams.delete("gas");
+    const next = url.pathname + (url.searchParams.toString() ? `?${url.searchParams.toString()}` : "") + url.hash;
+    window.history.replaceState({}, "", next);
+  } catch {
+    /* abaikan bila URL tidak bisa diparse */
+  }
+}
+
 export type ApiEnvelope = { ok: boolean; error?: { code: string; message: string } };
 export class ApiError extends Error {
   code: string;
@@ -34,13 +73,30 @@ export type AnswerResult = {
   progress: { topicId: string; percobaan: number; benar: number };
 };
 
+export type TkaStimulus = { id: string; jenis: string; isi: string };
+export type TkaQuestion = {
+  id: string; stimulus_id: string; tipe_soal: "pg" | "mcma" | "kategori";
+  pertanyaan: string; opsi: string[]; indikator_tka: string; level: string;
+};
+export type TkaPackage = {
+  ok: true; attemptId: string; mapel: string; jenis: "tka" | "followup";
+  durasiMenit: number; totalSoal: number;
+  stimuli: TkaStimulus[]; questions: TkaQuestion[];
+};
+export type TkaHasilItem = { id: string; benar: boolean; kunci: string; pembahasan: string };
+export type TkaSubmitResult = {
+  ok: true; skor: number; benar: number; total: number; terlambat: boolean;
+  skorPerIndikator: Record<string, { benar: number; total: number }>;
+  hasil: TkaHasilItem[];
+};
+
 export async function gasAction<T extends ApiEnvelope>(
   action: string,
   payload: Record<string, unknown> = {},
 ): Promise<T> {
   let response: Response;
   try {
-    response = await fetch(GAS_ENDPOINT, {
+    response = await fetch(isGasStaging() ? GAS_ENDPOINT_STAGING : GAS_ENDPOINT, {
       method: "POST",
       headers: { "Content-Type": "text/plain;charset=UTF-8" },
       body: JSON.stringify({ action, ...payload }),

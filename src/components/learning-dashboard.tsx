@@ -1,11 +1,11 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { ArrowRight, BookOpen, Calculator, Flame, Globe2, Heart, Languages, Monitor, MoonStar, Music, Volleyball } from "lucide-react";
+import { ArrowRight, BookOpen, Calculator, Clock3, Flame, Globe2, Heart, Languages, Lock, Monitor, MoonStar, Music, NotebookPen, Volleyball } from "lucide-react";
 import Link from "next/link";
 import AppShell, { useSessionUser } from "@/components/app-shell";
 import { CharacterImage } from "@/components/character-art";
-import { gasAction, PublicSubject, ProgressRow } from "@/lib/api";
+import { gasAction, isGasStaging, PublicSubject, ProgressRow, readGasStagingFromUrl } from "@/lib/api";
 import { streakFrom } from "@/lib/progress-summary";
 import { readSessionToken } from "@/lib/session";
 import { subjects as subjectInfo, topics as staticTopics } from "@/content/curriculum";
@@ -15,6 +15,7 @@ import { JenjangPicker, KartuJenjangBaru } from "@/components/jenjang-picker";
 import "@/components/student-alignment.css";
 import "@/components/mockup.css";
 import "@/components/home-approved.css";
+import "@/components/tka.css";
 
 type ProgressResponse = { ok: true; progress: ProgressRow[] };
 
@@ -43,8 +44,11 @@ function DashboardContent() {
   const [jenjang, setJenjang] = useState(4);
   const [pickerOpen, setPickerOpen] = useState(false);
   const [jenjangBaru, setJenjangBaru] = useState<number | null>(null);
+  const [gasStaging, setGasStagingState] = useState(false);
 
   useEffect(() => {
+    readGasStagingFromUrl();
+    setGasStagingState(isGasStaging());
     let active = true;
     const token = readSessionToken();
     if (!token) return;
@@ -82,6 +86,8 @@ function DashboardContent() {
   const streak = streakFrom(progress);
   const displayName = user?.nama_tampilan?.trim() || user?.username || "Teman";
 
+  const isKelas6 = jenjang === 6;
+
   return <div className="student-alignment student-home home-approved">
     <header className="home-approved-greeting">
       <CharacterImage character={user?.karakter || "nara"} variant="face" size={56} className="greeting-avatar" alt={`Avatar ${user?.karakter || "Nara"}`} />
@@ -105,7 +111,48 @@ function DashboardContent() {
 
     {error && <div className="notice" role="status">{error}</div>}
 
-    <section className="home-subject-section" aria-labelledby="home-subject-heading">
+    {isKelas6 ? <section className="home-subject-section" aria-labelledby="home-kelas6-heading">
+      <div className="section-heading"><h2 id="home-kelas6-heading">Kelas 6 — Persiapan TKA</h2></div>
+
+      <div className="kelas6-card">
+        <div className="kelas6-card-head">
+          <div className="kelas6-card-heading">
+            <span className="kelas6-icon" aria-hidden="true"><NotebookPen size={26} strokeWidth={2.25} /></span>
+            <h3>Simulasi TKA<span className="home-new-badge" aria-label="Uji coba">Uji coba</span></h3>
+          </div>
+          <p className="kelas6-sim-desc">Latihan ujian seperti aslinya: 30 soal, 75 menit.</p>
+          <div className="kelas6-sim-meta">
+            <span><Clock3 size={15} aria-hidden="true" /> 75 menit</span>
+            <span aria-hidden="true">·</span>
+            <span>30 soal</span>
+          </div>
+        </div>
+        <div className="kelas6-sim-actions">
+          {gasStaging
+            ? <Link className="button primary kelas6-sim-button" href="/tka?mapel=mtk">Matematika <ArrowRight size={18} /></Link>
+            : <span className="kelas6-sim-button disabled" aria-disabled="true"><Lock size={16} aria-hidden="true" /> Matematika</span>}
+          {gasStaging
+            ? <Link className="button primary kelas6-sim-button" href="/tka?mapel=bi">Bahasa Indonesia <ArrowRight size={18} /></Link>
+            : <span className="kelas6-sim-button disabled" aria-disabled="true"><Lock size={16} aria-hidden="true" /> Bahasa Indonesia</span>}
+        </div>
+        {!gasStaging && <p className="kelas6-sim-note">Simulasi TKA masih uji coba — buka lewat tautan pilot dari guru.</p>}
+      </div>
+
+      <div className="kelas6-card kelas6-card-muted">
+        <div className="kelas6-card-head">
+          <div className="kelas6-card-heading">
+            <span className="kelas6-icon muted" aria-hidden="true"><BookOpen size={26} strokeWidth={2.25} /></span>
+            <h3>Latihan biasa<span className="home-new-badge muted" aria-label="Segera">Segera</span></h3>
+          </div>
+          <p className="kelas6-sim-desc">Latihan per bab untuk 9 mata pelajaran.</p>
+        </div>
+        <div className="kelas6-sim-actions">
+          <span className="kelas6-sim-button disabled" aria-disabled="true"><Lock size={16} aria-hidden="true" /> Latihan per bab</span>
+        </div>
+      </div>
+
+      <p className="kelas6-note">Kelas 6 masih uji coba. Kalau ada soal yang aneh atau salah, beri tahu guru, ya.</p>
+    </section> : <section className="home-subject-section" aria-labelledby="home-subject-heading">
       <div className="section-heading"><h2 id="home-subject-heading">Pilih Mata Pelajaran</h2></div>
       <div className="home-subject-list">
         {subjectInfo.map((info) => {
@@ -126,7 +173,7 @@ function DashboardContent() {
           </Link>;
         })}
       </div>
-    </section>
+    </section>}
 
     <footer className="home-footer">
       <Link className="home-footer-link" href="/tentang">Tentang NaraNusa</Link>
