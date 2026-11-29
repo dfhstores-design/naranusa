@@ -5,7 +5,7 @@ import { ArrowRight, BookOpen, Calculator, Clock3, Flame, Globe2, Heart, Languag
 import Link from "next/link";
 import AppShell, { useSessionUser } from "@/components/app-shell";
 import { CharacterImage } from "@/components/character-art";
-import { gasAction, isGasStaging, PublicSubject, ProgressRow, readGasStagingFromUrl } from "@/lib/api";
+import { gasAction, PublicSubject, ProgressRow } from "@/lib/api";
 import { streakFrom } from "@/lib/progress-summary";
 import { readSessionToken } from "@/lib/session";
 import { subjects as subjectInfo, topics as staticTopics } from "@/content/curriculum";
@@ -44,11 +44,8 @@ function DashboardContent() {
   const [jenjang, setJenjang] = useState(4);
   const [pickerOpen, setPickerOpen] = useState(false);
   const [jenjangBaru, setJenjangBaru] = useState<number | null>(null);
-  const [gasStaging, setGasStagingState] = useState(false);
 
   useEffect(() => {
-    readGasStagingFromUrl();
-    setGasStagingState(isGasStaging());
     let active = true;
     const token = readSessionToken();
     if (!token) return;
@@ -128,14 +125,9 @@ function DashboardContent() {
           </div>
         </div>
         <div className="kelas6-sim-actions">
-          {gasStaging
-            ? <Link className="button primary kelas6-sim-button" href="/tka?mapel=mtk">Matematika <ArrowRight size={18} /></Link>
-            : <span className="kelas6-sim-button disabled" aria-disabled="true"><Lock size={16} aria-hidden="true" /> Matematika</span>}
-          {gasStaging
-            ? <Link className="button primary kelas6-sim-button" href="/tka?mapel=bi">Bahasa Indonesia <ArrowRight size={18} /></Link>
-            : <span className="kelas6-sim-button disabled" aria-disabled="true"><Lock size={16} aria-hidden="true" /> Bahasa Indonesia</span>}
+          <Link className="button primary kelas6-sim-button" href="/tka?mapel=mtk">Matematika <ArrowRight size={18} /></Link>
+          <Link className="button primary kelas6-sim-button" href="/tka?mapel=bi">Bahasa Indonesia <ArrowRight size={18} /></Link>
         </div>
-        {!gasStaging && <p className="kelas6-sim-note">Simulasi TKA masih uji coba — buka lewat tautan pilot dari guru.</p>}
       </div>
 
       <div className="kelas6-card kelas6-card-muted">
