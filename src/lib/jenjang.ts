@@ -1,6 +1,6 @@
 export const JENJANG_LIST = [1, 2, 3, 4, 5, 6] as const;
 
-export const JENJANG_TERSEDIA: number[] = [4];
+export const JENJANG_TERSEDIA: number[] = [4, 6];
 
 export type Jenjang = 1 | 2 | 3 | 4 | 5 | 6;
 
