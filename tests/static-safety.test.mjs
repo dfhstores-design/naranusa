@@ -83,3 +83,24 @@ test("profile character selection and practice source clusters use the v6 server
     assert.match(curriculum, new RegExp(id));
   }
 });
+
+test("student nav is jenjang-aware and adult workbench has no question-bank or teacher-review tabs", () => {
+  const shell = read("src/components/app-shell.tsx");
+  const workbench = read("src/components/admin-workbench.tsx");
+  // Navigasi murid membaca jenjang; tidak ada href /mapel yang di-hardcode di objek tautan.
+  assert.match(shell, /readJenjang/);
+  assert.match(shell, /latihanHref = jenjang === 6 \? "\/" : "\/mapel\/matematika"/);
+  assert.doesNotMatch(shell, /\{ href: "\/mapel\/matematika"/);
+  assert.doesNotMatch(shell, /RUANG BELAJAR KELAS 4/);
+  assert.match(shell, /RUANG BELAJAR KELAS \$\{jenjang\}/);
+  // Workbench dewasa: tab Bank soal + Tinjauan guru dihapus; Soal yang ditandai tetap.
+  assert.doesNotMatch(workbench, /"Bank soal"/);
+  assert.doesNotMatch(workbench, /"Tinjauan guru"/);
+  assert.doesNotMatch(workbench, /tab === "questions"/);
+  assert.doesNotMatch(workbench, /tab === "review"/);
+  assert.doesNotMatch(workbench, /id: "questions"/);
+  assert.doesNotMatch(workbench, /id: "review"/);
+  assert.match(workbench, /useState<WorkTab>\("marked"\)/);
+  assert.match(workbench, /"Soal yang ditandai"/);
+  assert.match(workbench, /"admin\.questions\.list"/);
+});
