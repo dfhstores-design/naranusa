@@ -95,6 +95,7 @@ export type LatihanTopik = { ok: true; mapel: string; topik: LatihanTopikItem[] 
 export type LatihanPaket = {
   ok: true; attemptId: string; mapel: string; jenis: "latihan";
   bab: string; subbab: string; totalSoal: number;
+  stimuli: TkaStimulus[];
   questions: TkaQuestion[];
 };
 

@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { ArrowRight, Check, X } from "lucide-react";
 import AppShell, { useSessionUser } from "@/components/app-shell";
 import {
@@ -28,10 +28,6 @@ import "@/components/mockup.css";
 import "@/components/tka.css";
 import "@/components/latihan.css";
 
-// Latihan Biasa v1: Matematika saja (BI menyusul begitu soalnya ada).
-const MAPEL_LATIHAN = "mtk" as const;
-const MAPEL_LABEL = "Matematika";
-
 type Fase = "pilih" | "mengerjakan" | "hasil";
 type TampilanHasil = "ringkasan" | "bahas";
 
@@ -50,11 +46,12 @@ function parseKunciKategori(kunci: string): string[] {
   return kunci.split(",").map((s) => s.trim());
 }
 
-export default function LatihanScreen() {
-  return <AppShell audience="student" title="Latihan biasa"><LatihanContent /></AppShell>;
+export default function LatihanScreen({ mapel = "mtk" }: { mapel?: "mtk" | "bi" }) {
+  return <AppShell audience="student" title="Latihan biasa"><LatihanContent mapel={mapel} /></AppShell>;
 }
 
-function LatihanContent() {
+function LatihanContent({ mapel }: { mapel: "mtk" | "bi" }) {
+  const MAPEL_LABEL = mapel === "bi" ? "Bahasa Indonesia" : "Matematika";
   const user = useSessionUser();
   const [fase, setFase] = useState<Fase>("pilih");
   const [topik, setTopik] = useState<LatihanTopik | null>(null);
@@ -76,6 +73,12 @@ function LatihanContent() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  const stimuliById = useMemo(() => {
+    const map = new Map<string, string>();
+    paket?.stimuli.forEach((s) => map.set(s.id, s.isi));
+    return map;
+  }, [paket]);
+
   const pertanyaanAktif = paket ? paket.questions[aktif] : null;
   const totalSoal = paket?.totalSoal ?? 0;
   const jumlahDijawab = paket
@@ -93,7 +96,7 @@ function LatihanContent() {
     setError("");
     setNetworkError(false);
     try {
-      const response = await gasAction<LatihanTopik>("latihan.getTopik", { token, mapel: MAPEL_LATIHAN });
+      const response = await gasAction<LatihanTopik>("latihan.getTopik", { token, mapel });
       setTopik(response);
     } catch (reason) {
       if (reason instanceof ApiError && reason.code === "NETWORK") {
@@ -120,7 +123,7 @@ function LatihanContent() {
     try {
       const response = await gasAction<LatihanPaket>("latihan.getPaket", {
         token,
-        mapel: MAPEL_LATIHAN,
+        mapel,
         bab,
         subbab,
       });
@@ -318,8 +321,8 @@ function LatihanContent() {
         <QuestionBody
           key={pertanyaanAktif.id}
           q={pertanyaanAktif}
-          stimulus=""
-          mapel={MAPEL_LATIHAN}
+          stimulus={pertanyaanAktif.stimulus_id ? stimuliById.get(pertanyaanAktif.stimulus_id) || "" : ""}
+          mapel={mapel}
           jawaban={jawaban[pertanyaanAktif.id]}
           onPg={(i) => pilihPg(pertanyaanAktif.id, i)}
           onMcma={(i) => toggleMcma(pertanyaanAktif.id, i)}
@@ -386,7 +389,7 @@ function LatihanContent() {
               {h.benar ? "✓ Jawabanmu benar" : "✗ Jawabanmu salah"}
             </span>
           </p>
-          <BahasDetail q={q} h={h} jawaban={jawaban[q.id]} />
+          <BahasDetail q={q} h={h} jawaban={jawaban[q.id]} stimulus={q.stimulus_id ? stimuliById.get(q.stimulus_id) || "" : ""} mapel={mapel} />
           <div className="tka-nav-row">
             <button
               type="button"
@@ -490,11 +493,12 @@ function LatihanContent() {
 
 // Detail bahas satu soal: pertanyaan + opsi (statis) + jawaban murid +
 // jawaban benar (kunci) + pembahasan. Tidak ada panggilan server di sini.
-function BahasDetail({ q, h, jawaban }: { q: TkaQuestion; h: TkaHasilItem; jawaban: unknown }) {
+function BahasDetail({ q, h, jawaban, stimulus, mapel }: { q: TkaQuestion; h: TkaHasilItem; jawaban: unknown; stimulus: string; mapel: "mtk" | "bi" }) {
   if (q.tipe_soal === "pg") {
     const kunciIdx = parseKunciHuruf(h.kunci)[0] ?? -1;
     const muridIdx = typeof jawaban === "number" ? jawaban : -1;
     return <div className="latihan-bahas-detail">
+      {stimulus && <div className="tka-stimulus"><span className="tka-stimulus-label">{mapel === "mtk" ? "Data" : "Bacaan"}</span><p className="tka-stimulus-text">{stimulus}</p></div>}
       <p className="question-text tka-pertanyaan">{q.pertanyaan}</p>
       <div className="latihan-opsi-list" role="list" aria-label="Pilihan jawaban">
         {q.opsi.map((text, i) => {
@@ -520,6 +524,7 @@ function BahasDetail({ q, h, jawaban }: { q: TkaQuestion; h: TkaHasilItem; jawab
     const kunciSet = new Set(parseKunciHuruf(h.kunci));
     const muridSet = new Set(Array.isArray(jawaban) ? (jawaban as number[]) : []);
     return <div className="latihan-bahas-detail">
+      {stimulus && <div className="tka-stimulus"><span className="tka-stimulus-label">{mapel === "mtk" ? "Data" : "Bacaan"}</span><p className="tka-stimulus-text">{stimulus}</p></div>}
       <p className="question-text tka-pertanyaan">{q.pertanyaan}</p>
       <p className="tka-hint">Jawaban benar lebih dari satu.</p>
       <div className="latihan-opsi-list" role="list" aria-label="Pilihan jawaban">
@@ -548,6 +553,7 @@ function BahasDetail({ q, h, jawaban }: { q: TkaQuestion; h: TkaHasilItem; jawab
   const kunciKat = parseKunciKategori(h.kunci);
   const muridKat = Array.isArray(jawaban) ? (jawaban as string[]) : ["", "", ""];
   return <div className="latihan-bahas-detail">
+    {stimulus && <div className="tka-stimulus"><span className="tka-stimulus-label">{mapel === "mtk" ? "Data" : "Bacaan"}</span><p className="tka-stimulus-text">{stimulus}</p></div>}
     <p className="question-text tka-pertanyaan">{q.pertanyaan}</p>
     <div className="tka-kategori" role="group" aria-label="Pembahasan per pernyataan">
       {pernyataan.map((text, baris) => {
