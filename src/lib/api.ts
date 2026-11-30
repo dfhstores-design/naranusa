@@ -90,6 +90,14 @@ export type TkaSubmitResult = {
   hasil: TkaHasilItem[];
 };
 
+export type LatihanTopikItem = { bab: string; subbab: string; jumlah: number };
+export type LatihanTopik = { ok: true; mapel: string; topik: LatihanTopikItem[] };
+export type LatihanPaket = {
+  ok: true; attemptId: string; mapel: string; jenis: "latihan";
+  bab: string; subbab: string; totalSoal: number;
+  questions: TkaQuestion[];
+};
+
 export async function gasAction<T extends ApiEnvelope>(
   action: string,
   payload: Record<string, unknown> = {},

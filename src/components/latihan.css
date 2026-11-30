@@ -1,0 +1,195 @@
+/* Gaya khusus Latihan Biasa v1. Memakai ulang class dari tka.css
+   (tka-screen, tka-grid, quiz-card, dst.); di sini hanya style baru latihan. */
+
+.latihan-screen {
+  max-width: 880px;
+  margin: 0 auto;
+  padding: 0 4px 40px;
+}
+
+.latihan-pilih-desc {
+  margin: 0 0 16px;
+  color: var(--color-text-muted, #4b5563);
+  line-height: 1.6;
+}
+
+.latihan-topik-bab {
+  margin-top: 18px;
+}
+
+.latihan-topik-judul {
+  margin: 0 0 8px;
+  font-size: 1.05rem;
+  font-weight: 700;
+}
+
+.latihan-topik-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.latihan-topik-btn {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  text-align: left;
+  padding: 12px 14px;
+  border-radius: 12px;
+  border: 1px solid var(--color-border, #e5e7eb);
+  background: #fff;
+  font-weight: 600;
+  cursor: pointer;
+  transition: border-color 0.15s ease, background-color 0.15s ease;
+}
+
+.latihan-topik-btn:hover:not(:disabled) {
+  border-color: var(--accent-teal-strong, #0f766e);
+  background: var(--accent-teal-soft, #ccfbf1);
+}
+
+.latihan-topik-btn:disabled {
+  opacity: 0.6;
+  cursor: wait;
+}
+
+.latihan-topik-btn span:first-child {
+  flex: 1 1 auto;
+}
+
+.latihan-topik-jumlah {
+  font-size: 0.85rem;
+  color: var(--color-text-muted, #6b7280);
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+/* Grid bahas soal: hijau = benar, merah = salah. */
+.latihan-bahas-grid-btn {
+  position: relative;
+}
+
+.latihan-bahas-grid-btn.benar {
+  background: #dcfce7;
+  border-color: #16a34a;
+  color: #166534;
+}
+
+.latihan-bahas-grid-btn.salah {
+  background: #fee2e2;
+  border-color: #dc2626;
+  color: #991b1b;
+}
+
+.latihan-bahas-tanda {
+  position: absolute;
+  right: 3px;
+  bottom: 1px;
+  font-size: 0.65rem;
+  line-height: 1;
+}
+
+.tka-dot.latihan-dot-benar {
+  background: #dcfce7;
+  border-color: #16a34a;
+}
+
+.tka-dot.latihan-dot-salah {
+  background: #fee2e2;
+  border-color: #dc2626;
+}
+
+/* Detail bahas satu soal. */
+.latihan-bahas-card {
+  margin-top: 12px;
+}
+
+.latihan-bahas-badge {
+  display: inline-block;
+  padding: 6px 12px;
+  border-radius: 999px;
+  font-weight: 700;
+  font-size: 0.9rem;
+}
+
+.latihan-bahas-badge.benar {
+  background: #dcfce7;
+  color: #166534;
+}
+
+.latihan-bahas-badge.salah {
+  background: #fee2e2;
+  color: #991b1b;
+}
+
+.latihan-bahas-detail {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin-top: 12px;
+}
+
+.latihan-opsi-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.latihan-opsi {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  border: 2px solid var(--color-border, #e5e7eb);
+  background: #fff;
+  line-height: 1.55;
+}
+
+.latihan-opsi-benar {
+  border-color: #16a34a;
+  background: #dcfce7;
+}
+
+.latihan-opsi-salah {
+  border-color: #dc2626;
+  background: #fee2e2;
+}
+
+.latihan-opsi-tag {
+  margin-left: auto;
+  flex-shrink: 0;
+  font-size: 0.75rem;
+  font-weight: 700;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.75);
+}
+
+.latihan-bahas-kunci {
+  margin: 0;
+  color: var(--accent-teal-strong, #0f766e);
+}
+
+.latihan-bahas-pembahasan {
+  margin: 0;
+  color: var(--color-text-muted, #4b5563);
+  line-height: 1.65;
+}
+
+.latihan-bahas-kat-jawaban {
+  margin: 0;
+  font-size: 0.92rem;
+  line-height: 1.6;
+}
+
+.latihan-teks-benar {
+  color: #166534;
+  font-weight: 700;
+}
+
+.latihan-teks-salah {
+  color: #991b1b;
+  font-weight: 700;
+}

@@ -84,6 +84,41 @@ test("profile character selection and practice source clusters use the v6 server
   }
 });
 
+test("latihan biasa v1: route splits by mapel, dashboard links to it, no per-question check", () => {
+  const page = read("src/app/latihan/page.tsx");
+  const screen = read("src/components/latihan-screen.tsx");
+  const dashboard = read("src/components/learning-dashboard.tsx");
+  const tka = read("src/components/tka-screen.tsx");
+  // Rute /latihan/ ada (file page) dan membagi Kelas 6 (?mapel=mtk) vs
+  // Kelas 4 (?topicId) — rute lama Kelas 4 tidak boleh hilang.
+  assert.equal(existsSync(new URL("../src/app/latihan/page.tsx", import.meta.url)), true);
+  assert.equal(existsSync(new URL("../src/components/latihan.css", import.meta.url)), true);
+  assert.match(page, /LatihanScreen/);
+  assert.match(page, /QuizScreen/);
+  assert.match(page, /params\.get\("mapel"\) === "mtk"/);
+  // Layar latihan memakai ulang render soal TKA dan endpoint latihan.
+  assert.match(screen, /QuestionBody/);
+  assert.match(screen, /from "@\/components\/tka-screen"/);
+  assert.match(screen, /"latihan\.getTopik"/);
+  assert.match(screen, /"latihan\.getPaket"/);
+  assert.match(screen, /"latihan\.submit"/);
+  assert.match(screen, /Bahas soal/);
+  assert.doesNotMatch(screen, /Ragu-ragu/);
+  assert.doesNotMatch(screen, />Periksa</);
+  // TKA diekspor untuk dipakai ulang (tanpa perubahan logika).
+  assert.match(tka, /export function QuestionBody/);
+  assert.match(tka, /export function deteksiKategori/);
+  assert.match(tka, /export function bangunPayloadJawaban/);
+  assert.match(tka, /export function jawabanSudah/);
+  // Dashboard Kelas 6: kartu Latihan biasa terbuka, tanpa badge Segera.
+  assert.match(dashboard, /href="\/latihan\?mapel=mtk"/);
+  assert.match(dashboard, /Latihan per bab Matematika — 4 bab, 18 sub-bab, 360 soal\./);
+  assert.doesNotMatch(dashboard, /Segera/);
+  // TKA tidak berubah perilakunya: timer + follow-up tetap ada.
+  assert.match(tka, /sisaDetik/);
+  assert.match(tka, /mulaiFollowUp/);
+});
+
 test("student nav is jenjang-aware and adult workbench has no question-bank or teacher-review tabs", () => {
   const shell = read("src/components/app-shell.tsx");
   const workbench = read("src/components/admin-workbench.tsx");
