@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { ArrowRight, BookOpen, Calculator, Clock3, Flame, Globe2, Heart, Languages, Lock, Monitor, MoonStar, Music, NotebookPen, Volleyball } from "lucide-react";
+import { ArrowRight, BookOpen, Calculator, Clock3, Flame, Globe2, Heart, Languages, Monitor, MoonStar, Music, NotebookPen, Volleyball } from "lucide-react";
 import Link from "next/link";
 import AppShell, { useSessionUser } from "@/components/app-shell";
 import { CharacterImage } from "@/components/character-art";
@@ -130,16 +130,16 @@ function DashboardContent() {
         </div>
       </div>
 
-      <div className="kelas6-card kelas6-card-muted">
+      <div className="kelas6-card">
         <div className="kelas6-card-head">
           <div className="kelas6-card-heading">
-            <span className="kelas6-icon muted" aria-hidden="true"><BookOpen size={26} strokeWidth={2.25} /></span>
-            <h3>Latihan biasa<span className="home-new-badge muted" aria-label="Segera">Segera</span></h3>
+            <span className="kelas6-icon" aria-hidden="true"><BookOpen size={26} strokeWidth={2.25} /></span>
+            <h3>Latihan biasa</h3>
           </div>
-          <p className="kelas6-sim-desc">Latihan per bab untuk 9 mata pelajaran.</p>
+          <p className="kelas6-sim-desc">Latihan per bab Matematika — 4 bab, 18 sub-bab, 360 soal.</p>
         </div>
         <div className="kelas6-sim-actions">
-          <span className="kelas6-sim-button disabled" aria-disabled="true"><Lock size={16} aria-hidden="true" /> Latihan per bab</span>
+          <Link className="button primary kelas6-sim-button" href="/latihan?mapel=mtk">Latihan per bab <ArrowRight size={18} /></Link>
         </div>
       </div>
 

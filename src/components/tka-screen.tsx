@@ -21,7 +21,7 @@ import "@/components/tka.css";
 type Mapel = "mtk" | "bi";
 type Fase = "mulai" | "mengerjakan" | "hasil";
 
-type Jawaban = Record<string, number | number[] | string[]>;
+export type Jawaban = Record<string, number | number[] | string[]>;
 
 const MAPEL_LABEL: Record<Mapel, string> = {
   mtk: "Matematika",
@@ -40,7 +40,7 @@ type DeteksiKategori = { labels: [string, string]; pernyataan: string[] };
 // Pernyataan kategori di backend masih membawa awalan seperti
 // "Benar/Salah: ..." atau "Tentukan Sesuai atau Tidak Sesuai: ...".
 // Fungsi ini membersihkan awalan itu dan memilih pasangan label tombol.
-function deteksiKategori(opsi: string[]): DeteksiKategori {
+export function deteksiKategori(opsi: string[]): DeteksiKategori {
   let pakaiSesuai = false;
   const pernyataan = opsi.map((raw) => {
     let text = raw.trim();
@@ -478,14 +478,14 @@ function TkaContent() {
   </div>;
 }
 
-function jawabanSudah(q: TkaQuestion, jawaban: Jawaban): boolean {
+export function jawabanSudah(q: TkaQuestion, jawaban: Jawaban): boolean {
   const value = jawaban[q.id];
   if (q.tipe_soal === "pg") return typeof value === "number";
   if (q.tipe_soal === "mcma") return Array.isArray(value) && value.length > 0;
   return Array.isArray(value) && value.length === 3 && value.every((v) => typeof v === "string" && v.trim() !== "");
 }
 
-function bangunPayloadJawaban(paket: TkaPackage, jawaban: Jawaban): Record<string, unknown> {
+export function bangunPayloadJawaban(paket: TkaPackage, jawaban: Jawaban): Record<string, unknown> {
   const out: Record<string, unknown> = {};
   paket.questions.forEach((q) => {
     const value = jawaban[q.id];
@@ -514,7 +514,7 @@ type QuestionBodyProps = {
   onKategori: (baris: number, nilai: string) => void;
 };
 
-function QuestionBody({ q, stimulus, mapel, jawaban, onPg, onMcma, onKategori }: QuestionBodyProps) {
+export function QuestionBody({ q, stimulus, mapel, jawaban, onPg, onMcma, onKategori }: QuestionBodyProps) {
   return <div className="tka-question-body">
     {stimulus && <div className="tka-stimulus">
       <span className="tka-stimulus-label">{mapel === "mtk" ? "Data" : "Bacaan"}</span>
