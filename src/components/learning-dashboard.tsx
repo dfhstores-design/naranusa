@@ -136,10 +136,11 @@ function DashboardContent() {
             <span className="kelas6-icon" aria-hidden="true"><BookOpen size={26} strokeWidth={2.25} /></span>
             <h3>Latihan biasa</h3>
           </div>
-          <p className="kelas6-sim-desc">Latihan per bab Matematika — 4 bab, 18 sub-bab, 360 soal.</p>
+          <p className="kelas6-sim-desc">Latihan per bab — MTK: 19 bab, 56 sub-bab, 1.121 soal; BI: 1 bab, 3 sub-bab, 60 soal.</p>
         </div>
         <div className="kelas6-sim-actions">
-          <Link className="button primary kelas6-sim-button" href="/latihan?mapel=mtk">Latihan per bab <ArrowRight size={18} /></Link>
+          <Link className="button primary kelas6-sim-button" href="/latihan?mapel=mtk">Matematika <ArrowRight size={18} /></Link>
+          <Link className="button primary kelas6-sim-button" href="/latihan?mapel=bi">Bahasa Indonesia <ArrowRight size={18} /></Link>
         </div>
       </div>
 
