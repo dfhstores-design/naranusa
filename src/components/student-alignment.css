@@ -572,3 +572,23 @@
   flex-wrap: wrap;
   gap: 10px;
 }
+/* === Tahap 3: soal isian (D-042 §5) === */
+.student-quiz .answer-text-field { display: flex; flex-direction: column; gap: 8px; }
+.student-quiz .answer-text-label { font-size: 13px; font-weight: 800; color: var(--student-ink); }
+.student-quiz .answer-text-input {
+  width: 100%;
+  padding: 14px 16px;
+  font: inherit;
+  font-weight: 700;
+  color: var(--student-ink);
+  background: #fff;
+  border: 2px solid var(--student-line);
+  border-radius: 16px;
+  outline: none;
+  transition: border-color .15s ease, background .15s ease;
+}
+.student-quiz .answer-text-input::placeholder { color: color-mix(in srgb, var(--student-ink) 45%, white); font-weight: 600; }
+.student-quiz .answer-text-input:hover:not(:disabled) { border-color: rgba(36, 157, 135, .7); }
+.student-quiz .answer-text-input:focus { border-color: var(--student-teal); background: #f3faf8; }
+.student-quiz .answer-text-input:disabled { background: var(--student-canvas); opacity: .85; }
+.student-quiz .answer-expected { font-weight: 800; color: var(--student-teal); margin-top: 4px; }
