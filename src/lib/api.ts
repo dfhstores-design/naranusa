@@ -62,7 +62,9 @@ export type PublicTopic = {
 };
 export type PublicQuestion = {
   id: string; subjectId: string; topicId: string; type: string; stem: string;
-  choices: string[]; sourceIds: string[]; sourceLocator: string; cp_ref: string;
+  // Soal pilihan ganda mengirim `choices`; soal isian TIDAK mengirimnya
+  // (server menilai di sisi server, kunci tidak pernah sampai ke client).
+  choices?: string[]; sourceIds: string[]; sourceLocator: string; cp_ref: string;
   atp_goal_id: string; difficulty: string; version: number;
 };
 export type ProgressRow = {
@@ -70,6 +72,8 @@ export type ProgressRow = {
 };
 export type AnswerResult = {
   correct: boolean; explanation: string;
+  // Hanya ada untuk soal isian, dan hanya sesudah dinilai server.
+  expectedAnswer?: string;
   progress: { topicId: string; percobaan: number; benar: number };
 };
 

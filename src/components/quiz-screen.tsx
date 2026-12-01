@@ -18,6 +18,11 @@ type QuestionListResponse = { ok: true; questions: PublicQuestion[] };
 type QuizMode = "topic" | "misi" | "ujian" | "cepat";
 type Cluster = "erlangga" | "bebas";
 
+// Soal isian ditandai dengan `type === 'isian'` dari server (tanpa choices).
+function isIsian(question: PublicQuestion): boolean {
+  return question.type === "isian";
+}
+
 // Rotasi: acak Fisher–Yates, dipakai untuk urutan soal dan posisi jawaban.
 function shuffled<T>(items: readonly T[]): T[] {
   const copy = [...items];
@@ -39,6 +44,7 @@ function QuizContent() {
   const [questions, setQuestions] = useState<PublicQuestion[]>([]);
   const [index, setIndex] = useState(0);
   const [choice, setChoice] = useState<number | null>(null);
+  const [answerText, setAnswerText] = useState("");
   const [result, setResult] = useState<AnswerResult | null>(null);
   const [busy, setBusy] = useState(true);
   const [submitting, setSubmitting] = useState(false);
@@ -123,14 +129,18 @@ function QuizContent() {
         if (mode === "misi") merged = lists.map((list) => list[0]).filter((item): item is PublicQuestion => !!item);
         if (mode === "ujian") merged = lists.flatMap((list) => list.slice(0, 2));
         if (mode === "cepat") merged = lists.map((list) => list[0]).filter((item): item is PublicQuestion => !!item).slice(0, 1);
-        // Rotasi: acak posisi jawaban A–D tiap soal, sekali per sesi.
+        // Rotasi: acak posisi jawaban A–D tiap soal PG, sekali per sesi.
+        // Soal isian tidak punya pilihan jawaban, jadi tidak dibuatkan urutan.
         const orders: Record<string, number[]> = {};
-        merged.forEach((item) => { orders[item.id] = shuffled([0, 1, 2, 3]); });
+        merged.forEach((item) => { if (!isIsian(item)) orders[item.id] = shuffled([0, 1, 2, 3]); });
         setChoiceOrders(orders);
         setRetried(new Set());
         setTotalCount(merged.length);
         setQuestions(merged);
         setIndex(0);
+        setChoice(null);
+        setAnswerText("");
+        setResult(null);
         if (merged.length === 0) setError("Belum ada soal untuk latihan ini. Pilih sumber atau topik lain, ya.");
       })
       .catch((reason: unknown) => {
@@ -153,26 +163,41 @@ function QuizContent() {
   const subject = current ? subjects.find((item) => item.id === current.subjectId) : topic ? subjects.find((item) => item.id === topic.subjectId) : null;
   const sourceLinks = useMemo(() => current ? sourcesByIds(current.sourceIds) : [], [current]);
   const isMarked = current ? marked.has(current.id) : false;
+  const currentIsIsian = current ? isIsian(current) : false;
   // Urutan tampil jawaban soal ini (permutasi indeks asli), dibuat sekali
   // per sesi supaya posisi jawaban benar tidak berubah antar percobaan.
-  const displayOrder = current ? choiceOrders[current.id] ?? [0, 1, 2, 3] : [0, 1, 2, 3];
+  // Hanya berlaku untuk soal PG; soal isian tidak mengakses choices.
+  const displayOrder = current && !currentIsIsian ? choiceOrders[current.id] ?? [0, 1, 2, 3] : [0, 1, 2, 3];
   const label = mode === "misi" ? "Tantangan harian" : mode === "ujian" ? "Ujian mini" : mode === "cepat" ? "Mode cepat" : "Latihan topik";
   const sameSubjectTopics = topic ? topics.filter((item) => item.subjectId === topic.subjectId) : [];
   const nextTopic = topic ? sameSubjectTopics[sameSubjectTopics.findIndex((item) => item.id === topic.id) + 1] : undefined;
   const erlanggaCount = sourceTopic?.soalErlangga ?? 0;
   const freeCount = sourceTopic?.soalBebas ?? 0;
+  const canSubmit = currentIsIsian ? answerText.trim().length > 0 : choice !== null;
 
   async function submitAnswer() {
-    if (!current || choice === null || result || submitting) return;
+    if (!current || result || submitting) return;
     const token = readSessionToken();
     if (!token) return;
+    if (currentIsIsian) {
+      // Server yang trim + validasi; client cukup menolak submit kosong.
+      if (!answerText.trim()) return;
+    } else if (choice === null) {
+      return;
+    }
     setSubmitting(true);
     setError("");
     try {
-      // Kirim indeks ASLI jawaban (server menilai berdasarkan answerIndex
-      // di Sheet), bukan posisi tampil setelah jawaban diacak.
-      const order = choiceOrders[current.id] ?? [0, 1, 2, 3];
-      const answer = await gasAction<{ ok: true } & AnswerResult>("answers.submit", { token, questionId: current.id, choice: order[choice] });
+      let answer: { ok: true } & AnswerResult;
+      if (currentIsIsian) {
+        // Isian: kirim teks apa adanya; server menilai + mengirim expectedAnswer.
+        answer = await gasAction<{ ok: true } & AnswerResult>("answers.submit", { token, questionId: current.id, answer: answerText });
+      } else {
+        // PG: kirim indeks ASLI jawaban (server menilai berdasarkan answerIndex
+        // di Sheet), bukan posisi tampil setelah jawaban diacak.
+        const order = choiceOrders[current.id] ?? [0, 1, 2, 3];
+        answer = await gasAction<{ ok: true } & AnswerResult>("answers.submit", { token, questionId: current.id, choice: order[choice as number] });
+      }
       setResult(answer);
       // Skor hanya untuk benar pada percobaan pertama; benar pada ulangan
       // tidak menambah skor/bintang.
@@ -215,6 +240,7 @@ function QuizContent() {
     }
     setIndex((value) => value + 1);
     setChoice(null);
+    setAnswerText("");
     setResult(null);
     setError("");
   }
@@ -252,23 +278,44 @@ function QuizContent() {
       <div className="quiz-progress"><span style={{ width: `${((index + (result ? 1 : 0)) / questions.length) * 100}%`, background: subject.color }} /></div>
       <div className="quiz-difficult-row"><button className={`flag-button ${isMarked ? "marked" : ""}`} onClick={toggleDifficult} disabled={markBusy} aria-pressed={isMarked}><Flag size={18} fill={isMarked ? "currentColor" : "none"} />{isMarked ? "Soal ditandai sulit" : "Soal ini susah"}</button><span>Guru bisa melihat soal yang ditandai</span></div>
       <h2 className="question-text">{current.stem}</h2>
-      <div className="answer-options" role="radiogroup" aria-label="Pilih satu jawaban">
-        {displayOrder.map((originalIndex, optionIndex) => {
-          const text = current.choices[originalIndex];
-          const selected = choice === optionIndex;
-          const incorrectSelection = result && selected && !result.correct;
-          return <button className={`answer-choice no-bullet ${selected ? "selected" : ""} ${result && result.correct && selected ? "is-correct" : ""} ${incorrectSelection ? "is-wrong" : ""}`} key={`${current.id}-${originalIndex}`} role="radio" aria-checked={selected} disabled={!!result} onClick={() => setChoice(optionIndex)}>
-            <span>{text}</span>{result && result.correct && selected && <Check size={21} className="choice-check" />}{incorrectSelection && <X size={21} className="choice-check" />}
-          </button>;
-        })}
-      </div>
+      {currentIsIsian
+        ? <div className="answer-text-field">
+            <label className="answer-text-label" htmlFor={`answer-${current.id}`}>Tulis jawabanmu</label>
+            <input
+              id={`answer-${current.id}`}
+              className="answer-text-input"
+              type="text"
+              maxLength={200}
+              placeholder="Tulis jawabanmu di sini"
+              value={answerText}
+              disabled={!!result || submitting}
+              onChange={(event) => setAnswerText(event.target.value)}
+              onKeyDown={(event) => {
+                if (event.key === "Enter") {
+                  event.preventDefault();
+                  void submitAnswer();
+                }
+              }}
+              autoComplete="off"
+            />
+          </div>
+        : <div className="answer-options" role="radiogroup" aria-label="Pilih satu jawaban">
+            {displayOrder.map((originalIndex, optionIndex) => {
+              const text = (current.choices ?? [])[originalIndex];
+              const selected = choice === optionIndex;
+              const incorrectSelection = result && selected && !result.correct;
+              return <button className={`answer-choice no-bullet ${selected ? "selected" : ""} ${result && result.correct && selected ? "is-correct" : ""} ${incorrectSelection ? "is-wrong" : ""}`} key={`${current.id}-${originalIndex}`} role="radio" aria-checked={selected} disabled={!!result} onClick={() => setChoice(optionIndex)}>
+                <span>{text}</span>{result && result.correct && selected && <Check size={21} className="choice-check" />}{incorrectSelection && <X size={21} className="choice-check" />}
+              </button>;
+            })}
+          </div>}
       {error && questions.length > 0 && <p className="notice" role="status">{error}</p>}
       {result && <div className={`answer-result ${result.correct ? "success" : "try-again"}`} role="status">
-        <span className="result-icon">{result.correct ? <Check size={21} /> : <Heart size={21} />}</span><div><strong>{result.correct ? "Hebat, jawabanmu benar!" : "Belum tepat, yuk belajar lagi."}</strong><p>{result.explanation}</p><small>Rujukan: {current.sourceLocator || "materi belajar Kelas 4"}</small></div>
+        <span className="result-icon">{result.correct ? <Check size={21} /> : <Heart size={21} />}</span><div><strong>{result.correct ? "Hebat, jawabanmu benar!" : "Belum tepat, yuk belajar lagi."}</strong><p>{result.explanation}</p>{!result.correct && result.expectedAnswer !== undefined && <p className="answer-expected">Jawaban yang diharapkan: {result.expectedAnswer}</p>}<small>Rujukan: {current.sourceLocator || "materi belajar Kelas 4"}</small></div>
         {result.correct && !retried.has(current.id) && <span className="floating-star">⭐ +10</span>}
       </div>}
       <div className="quiz-sources"><span><BookOpen size={16} /> Rujukan materi</span><div>{sourceLinks.map((source) => <a href={source.url} target="_blank" rel="noreferrer" key={source.id}>{source.title} ↗</a>)}</div></div>
-      <div className="quiz-controls">{!result ? <button className="button primary" disabled={choice === null || submitting} onClick={submitAnswer}>{submitting ? "Memeriksa…" : "Periksa dulu, baru lanjut"} <ArrowRight size={18} /></button> : <button className="button primary" onClick={nextQuestion}>{index + 1 === questions.length ? "Lihat hasil" : "Soal berikutnya"} <ArrowRight size={18} /></button>}</div>
+      <div className="quiz-controls">{!result ? <button className="button primary" disabled={!canSubmit || submitting} onClick={submitAnswer}>{submitting ? "Memeriksa…" : "Periksa dulu, baru lanjut"} <ArrowRight size={18} /></button> : <button className="button primary" onClick={nextQuestion}>{index + 1 === questions.length ? "Lihat hasil" : "Soal berikutnya"} <ArrowRight size={18} /></button>}</div>
     </section>}
     {!busy && !error && !current && questions.length > 0 && <section className="message-card finish-card"><SceneBanner className="compact" numbersDy={48}><CharacterArt character="nara" variant={{ type: "expression", name: "celebrating" }} size={124} alt="Nara merayakan usahamu" /><CharacterArt character="nusa" variant={{ type: "expression", name: "laughing" }} size={124} alt="Nusa ikut merayakan" /></SceneBanner><div className="finish-stars" aria-hidden="true"><span>★</span><span>★</span><span>★</span></div><p className="eyebrow">PETUALANGAN SELESAI</p><h2>Hebat, {user?.nama_tampilan?.trim() || user?.username}!{topic ? ` Topik ${topic.title} selesai!` : ""}</h2><p>Benar {correctCount} dari {totalCount} soal. Setiap latihan membuatmu makin paham.</p>
       <div className="finish-stats">
