@@ -21,7 +21,7 @@ import "@/components/tka.css";
 type Mapel = "mtk" | "bi";
 type Fase = "mulai" | "mengerjakan" | "hasil";
 
-export type Jawaban = Record<string, number | number[] | string[]>;
+export type Jawaban = Record<string, number | number[] | string[] | string>;
 
 const MAPEL_LABEL: Record<Mapel, string> = {
   mtk: "Matematika",
@@ -256,6 +256,10 @@ function TkaContent() {
     });
   }
 
+  function setIsian(qId: string, teks: string) {
+    setJawaban((prev) => ({ ...prev, [qId]: teks }));
+  }
+
   function toggleRagu(qId: string) {
     setRagu((prev) => {
       const next = new Set(prev);
@@ -355,13 +359,14 @@ function TkaContent() {
           onPg={(i) => pilihPg(pertanyaanAktif.id, i)}
           onMcma={(i) => toggleMcma(pertanyaanAktif.id, i)}
           onKategori={(baris, nilai) => setKategori(pertanyaanAktif.id, baris, nilai)}
+          onIsian={(teks) => setIsian(pertanyaanAktif.id, teks)}
         />
 
         <div className="tka-nav-row">
           <button type="button" className="button secondary" disabled={aktif === 0} onClick={() => setAktif((v) => Math.max(0, v - 1))}>Sebelumnya</button>
           <button
             type="button"
-            className={`flag-button ${ragu.has(pertanyaanAktif.id) ? "marked" : ""}`}
+            className={`flag-button ${ragu.has(pertanyaanAktif.id) ? " marked" : ""}`}
             onClick={() => toggleRagu(pertanyaanAktif.id)}
             aria-pressed={ragu.has(pertanyaanAktif.id)}
           >
@@ -449,6 +454,12 @@ function TkaContent() {
           : <ol className="tka-salah-list">
             {soalSalah.map(({ q, h }) => <li key={q.id} className="tka-salah-item">
               <p className="tka-salah-pertanyaan">{q.pertanyaan}</p>
+              {q.tipe_soal === "isian" && <p className="tka-salah-jawabanmu">
+                <strong>Jawabanmu:</strong> {(() => {
+                  const raw = jawaban[q.id];
+                  return typeof raw === "string" && raw.trim() !== "" ? raw : "—";
+                })()}
+              </p>}
               <p className="tka-salah-kunci"><strong>Jawaban benar:</strong> {h.kunci}</p>
               <p className="tka-salah-pembahasan">{h.pembahasan}</p>
             </li>)}
@@ -482,6 +493,7 @@ export function jawabanSudah(q: TkaQuestion, jawaban: Jawaban): boolean {
   const value = jawaban[q.id];
   if (q.tipe_soal === "pg") return typeof value === "number";
   if (q.tipe_soal === "mcma") return Array.isArray(value) && value.length > 0;
+  if (q.tipe_soal === "isian") return typeof value === "string" && value.trim() !== "";
   return Array.isArray(value) && value.length === 3 && value.every((v) => typeof v === "string" && v.trim() !== "");
 }
 
@@ -494,6 +506,11 @@ export function bangunPayloadJawaban(paket: TkaPackage, jawaban: Jawaban): Recor
       if (typeof value === "number") out[q.id] = value;
     } else if (q.tipe_soal === "mcma") {
       if (Array.isArray(value) && value.length > 0) out[q.id] = value as number[];
+    } else if (q.tipe_soal === "isian") {
+      if (typeof value === "string") {
+        const teks = value.trim();
+        if (teks !== "") out[q.id] = teks;
+      }
     } else {
       const arr = value as string[];
       if (Array.isArray(arr) && arr.length === 3 && arr.every((v) => typeof v === "string" && v.trim() !== "")) {
@@ -512,9 +529,10 @@ type QuestionBodyProps = {
   onPg: (i: number) => void;
   onMcma: (i: number) => void;
   onKategori: (baris: number, nilai: string) => void;
+  onIsian: (teks: string) => void;
 };
 
-export function QuestionBody({ q, stimulus, mapel, jawaban, onPg, onMcma, onKategori }: QuestionBodyProps) {
+export function QuestionBody({ q, stimulus, mapel, jawaban, onPg, onMcma, onKategori, onIsian }: QuestionBodyProps) {
   return <div className="tka-question-body">
     {stimulus && <div className="tka-stimulus">
       <span className="tka-stimulus-label">{mapel === "mtk" ? "Data" : "Bacaan"}</span>
@@ -558,6 +576,21 @@ export function QuestionBody({ q, stimulus, mapel, jawaban, onPg, onMcma, onKate
           </button>;
         })}
       </div>
+    </div>}
+
+    {q.tipe_soal === "isian" && <div className="answer-text-field">
+      <label className="answer-text-label" htmlFor={`isian-${q.id}`}>Tulis jawabanmu</label>
+      <input
+        id={`isian-${q.id}`}
+        className="answer-text-input"
+        type="text"
+        inputMode="text"
+        maxLength={200}
+        placeholder="Tulis jawabanmu di sini"
+        value={typeof jawaban === "string" ? jawaban : ""}
+        onChange={(event) => onIsian(event.target.value)}
+        autoComplete="off"
+      />
     </div>}
 
     {q.tipe_soal === "kategori" && (() => {

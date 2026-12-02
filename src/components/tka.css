@@ -335,6 +335,10 @@
   line-height: 1.55;
 }
 
+.tka-salah-jawabanmu {
+  margin: 0 0 4px;
+}
+
 .tka-salah-kunci {
   margin: 0 0 4px;
   color: var(--accent-teal-strong, #0f766e);
