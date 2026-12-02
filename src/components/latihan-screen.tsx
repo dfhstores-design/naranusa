@@ -208,6 +208,10 @@ function LatihanContent({ mapel }: { mapel: "mtk" | "bi" }) {
     });
   }
 
+  function setIsian(qId: string, teks: string) {
+    setJawaban((prev) => ({ ...prev, [qId]: teks }));
+  }
+
   function kembaliKePilih() {
     setPaket(null);
     setJawaban({});
@@ -327,6 +331,7 @@ function LatihanContent({ mapel }: { mapel: "mtk" | "bi" }) {
           onPg={(i) => pilihPg(pertanyaanAktif.id, i)}
           onMcma={(i) => toggleMcma(pertanyaanAktif.id, i)}
           onKategori={(baris, nilai) => setKategori(pertanyaanAktif.id, baris, nilai)}
+          onIsian={(teks) => setIsian(pertanyaanAktif.id, teks)}
         />
 
         <div className="tka-nav-row">
@@ -543,6 +548,19 @@ function BahasDetail({ q, h, jawaban, stimulus, mapel }: { q: TkaQuestion; h: Tk
         })}
       </div>
       {muridSet.size === 0 && <p className="tka-empty">Soal ini tidak kamu jawab.</p>}
+      <p className="latihan-bahas-kunci"><strong>Jawaban benar:</strong> {h.kunci}</p>
+      <p className="latihan-bahas-pembahasan">{h.pembahasan}</p>
+    </div>;
+  }
+
+  if (q.tipe_soal === "isian") {
+    const muridTeks = typeof jawaban === "string" && jawaban.trim() !== "" ? jawaban.trim() : "";
+    return <div className="latihan-bahas-detail">
+      {stimulus && <div className="tka-stimulus"><span className="tka-stimulus-label">{mapel === "mtk" ? "Data" : "Bacaan"}</span><p className="tka-stimulus-text">{stimulus}</p></div>}
+      <p className="question-text tka-pertanyaan">{q.pertanyaan}</p>
+      {muridTeks !== ""
+        ? <p className="latihan-bahas-jawabanmu"><strong>Jawabanmu:</strong> <span className={h.benar ? "latihan-teks-benar" : "latihan-teks-salah"}>{muridTeks}</span></p>
+        : <p className="tka-empty">Soal ini tidak kamu jawab.</p>}
       <p className="latihan-bahas-kunci"><strong>Jawaban benar:</strong> {h.kunci}</p>
       <p className="latihan-bahas-pembahasan">{h.pembahasan}</p>
     </div>;

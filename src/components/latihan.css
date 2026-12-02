@@ -167,6 +167,10 @@
   background: rgba(255, 255, 255, 0.75);
 }
 
+.latihan-bahas-jawabanmu {
+  margin: 0;
+}
+
 .latihan-bahas-kunci {
   margin: 0;
   color: var(--accent-teal-strong, #0f766e);

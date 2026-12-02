@@ -79,7 +79,7 @@ export type AnswerResult = {
 
 export type TkaStimulus = { id: string; jenis: string; isi: string };
 export type TkaQuestion = {
-  id: string; stimulus_id: string; tipe_soal: "pg" | "mcma" | "kategori";
+  id: string; stimulus_id: string; tipe_soal: "pg" | "mcma" | "kategori" | "isian";
   pertanyaan: string; opsi: string[]; indikator_tka: string; level: string;
 };
 export type TkaPackage = {
