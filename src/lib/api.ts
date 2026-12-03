@@ -94,14 +94,31 @@ export type TkaSubmitResult = {
   hasil: TkaHasilItem[];
 };
 
-export type LatihanTopikItem = { bab: string; subbab: string; jumlah: number };
-export type LatihanTopik = { ok: true; mapel: string; topik: LatihanTopikItem[] };
-export type LatihanPaket = {
-  ok: true; attemptId: string; mapel: string; jenis: "latihan";
-  bab: string; subbab: string; totalSoal: number;
-  stimuli: TkaStimulus[];
-  questions: TkaQuestion[];
+// Latihan v2 (D-046). Endpoint latihan.getTopik / latihan.getPaket hanya
+// bicara kontrak v2; soal per soal membawa bab + subbab.
+export type LatihanSubbab = { subbab: string; jumlah: number };
+export type LatihanBab = {
+  bab: string; sumber_id: string; subbab: LatihanSubbab[]; jumlah: number;
 };
+export type LatihanBuku = { sumber_id: string; judul: string };
+export type LatihanMode = {
+  id: string; label: string; bab: string[]; jumlah: number;
+};
+export type LatihanTopik = {
+  ok: true; mapel: string;
+  buku: LatihanBuku[];
+  bab: LatihanBab[];
+  mode: LatihanMode[];
+};
+export type LatihanQuestion = TkaQuestion & { bab: string; subbab: string };
+export type LatihanPaket = {
+  ok: true; attemptId: string; mapel: string; jenis: "latihan"; durasiMenit: number;
+  totalSoal: number; stimuli: TkaStimulus[]; questions: LatihanQuestion[];
+  mode: string; bab: string[]; jumlahDiminta: number; jumlahDiberi: number; kurang: boolean;
+  isianCapBestEffort?: boolean;
+};
+export type LatihanPerBab = { bab: string; benar: number; total: number };
+export type LatihanCekHasil = TkaSubmitResult & { perBab: LatihanPerBab[] };
 
 export async function gasAction<T extends ApiEnvelope>(
   action: string,
