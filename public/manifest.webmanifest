@@ -2,7 +2,7 @@
   "id": "/naranusa/",
   "name": "NaraNusa — Belajar Seru Kelas 4",
   "short_name": "NaraNusa",
-  "description": "Latihan Kelas 4 dengan soal kurasi dan progres tersimpan aman di server.",
+  "description": "Latihan Kelas 4 & 6 dengan soal kurasi dan progres tersimpan aman di server.",
   "start_url": "/naranusa/",
   "scope": "/naranusa/",
   "display": "standalone",

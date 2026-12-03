@@ -25,7 +25,7 @@ export default function TentangPage() {
       <section className="login-form-side" aria-labelledby="tentang-heading">
         <div className="login-card">
           <h2 id="tentang-heading">Tentang NaraNusa</h2>
-          <p className="muted">NaraNusa adalah aplikasi belajar untuk anak Kelas 4 SD (Fase B, Kurikulum Merdeka). Ada 9 mata pelajaran dan 1.185 soal latihan yang disusun mengikuti buku Erlangga, lengkap dengan pembahasan dan rujukan materi.</p>
+          <p className="muted">NaraNusa adalah aplikasi belajar untuk anak Kelas 4 SD (Fase B, Kurikulum Merdeka) dan Kelas 6. Ada 9 mata pelajaran Kelas 4 dan 3.275 soal latihan (1.185 pilihan ganda + 2.090 isian) yang disusun mengikuti buku Erlangga, lengkap dengan pembahasan dan rujukan materi.</p>
           <h3>Tentang pengembang</h3>
           <p>Saya Andri, ayah dari seorang anak Kelas 4. NaraNusa saya buat karena saya ingin anak saya belajar dengan soal-soal yang sesuai bukunya, dengan cara yang menyenangkan. Aplikasi ini gratis — saya membuatnya untuk anak saya, dan saya senang kalau bisa membantu anak-anak lain juga.</p>
           <h3>Dukung NaraNusa</h3>
