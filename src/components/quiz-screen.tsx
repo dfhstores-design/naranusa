@@ -14,9 +14,10 @@ import { readSessionToken } from "@/lib/session";
 import "@/components/student-alignment.css";
 import "@/components/mockup.css";
 
-type QuestionListResponse = { ok: true; questions: PublicQuestion[] };
+type QuestionListResponse = { ok: true; questions: PublicQuestion[]; sudahBenar: string[] };
 type QuizMode = "topic" | "misi" | "ujian" | "cepat";
 type Cluster = "erlangga" | "bebas";
+type JumlahSoal = 10 | 15 | 20;
 
 // Soal isian ditandai dengan `type === 'isian'` dari server (tanpa choices).
 function isIsian(question: PublicQuestion): boolean {
@@ -54,12 +55,15 @@ function QuizContent() {
   const [toast, setToast] = useState("");
   const [correctCount, setCorrectCount] = useState(0);
   const [choiceOrders, setChoiceOrders] = useState<Record<string, number[]>>({});
-  const [retried, setRetried] = useState<Set<string>>(() => new Set());
   const [totalCount, setTotalCount] = useState(0);
   const [sourceTopic, setSourceTopic] = useState<PublicTopic | null>(null);
   const [sourceReady, setSourceReady] = useState(false);
   const [sourceChoice, setSourceChoice] = useState<Cluster | null>(null);
   const [sourceStarted, setSourceStarted] = useState(false);
+  const [jumlahSoal, setJumlahSoal] = useState<JumlahSoal>(10);
+  // Jumlah isian target vs aktual sesi (untuk catatan jujur di UI mode topik).
+  const [isianTarget, setIsianTarget] = useState(0);
+  const [isianAktual, setIsianAktual] = useState(0);
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
@@ -126,6 +130,31 @@ function QuizContent() {
         // misi/ujian/cepat juga mengambil soal acak, bukan soal pertama terus).
         const lists = responses.map((response) => shuffled(response.questions));
         let merged = lists.flat();
+        let targetIsian = 0;
+        let adaIsian = 0;
+        if (mode === "topic") {
+          // Susun sesi topik: pisahkan isian & PG, singkirkan soal sudah benar
+          // (bila pool segar kurang, lengkapi dari soal sudah benar terlawas).
+          const sudahBenar = responses[0]?.sudahBenar ?? [];
+          const sudahBenarSet = new Set(sudahBenar);
+          const fresh = merged.filter((item) => !sudahBenarSet.has(item.id));
+          const benarPool = merged.filter((item) => sudahBenarSet.has(item.id));
+          // Lengkapi dari soal sudah benar mengikuti urutan respons server
+          // (paling lama dulu) hanya bila pool segar belum cukup.
+          const orderBenar = sudahBenar
+            .map((id) => benarPool.find((item) => item.id === id))
+            .filter((item): item is PublicQuestion => !!item);
+          const pool = [...fresh, ...(fresh.length < jumlahSoal ? orderBenar : [])];
+          targetIsian = Math.min(Math.floor(jumlahSoal / 3), 5);
+          const isianPool = shuffled(pool.filter((item) => isIsian(item)));
+          const pgPool = shuffled(pool.filter((item) => !isIsian(item)));
+          const isianAmbil = isianPool.slice(0, targetIsian);
+          const sisaSlot = Math.max(jumlahSoal - isianAmbil.length, 0);
+          const pgAmbil = pgPool.slice(0, sisaSlot);
+          const sesi = shuffled([...isianAmbil, ...pgAmbil]);
+          adaIsian = isianAmbil.length;
+          merged = sesi;
+        }
         if (mode === "misi") merged = lists.map((list) => list[0]).filter((item): item is PublicQuestion => !!item);
         if (mode === "ujian") merged = lists.flatMap((list) => list.slice(0, 2));
         if (mode === "cepat") merged = lists.map((list) => list[0]).filter((item): item is PublicQuestion => !!item).slice(0, 1);
@@ -134,7 +163,8 @@ function QuizContent() {
         const orders: Record<string, number[]> = {};
         merged.forEach((item) => { if (!isIsian(item)) orders[item.id] = shuffled([0, 1, 2, 3]); });
         setChoiceOrders(orders);
-        setRetried(new Set());
+        setIsianTarget(targetIsian);
+        setIsianAktual(adaIsian);
         setTotalCount(merged.length);
         setQuestions(merged);
         setIndex(0);
@@ -148,7 +178,7 @@ function QuizContent() {
       })
       .finally(() => { if (active) setBusy(false); });
     return () => { active = false; };
-  }, [mode, topicId, sourceChoice, sourceStarted]);
+  }, [mode, topicId, sourceChoice, sourceStarted, jumlahSoal]);
 
   useEffect(() => {
     if (!toast) return;
@@ -199,9 +229,8 @@ function QuizContent() {
         answer = await gasAction<{ ok: true } & AnswerResult>("answers.submit", { token, questionId: current.id, choice: order[choice as number] });
       }
       setResult(answer);
-      // Skor hanya untuk benar pada percobaan pertama; benar pada ulangan
-      // tidak menambah skor/bintang.
-      if (answer.correct && !retried.has(current.id)) setCorrectCount((count) => count + 1);
+      // Skor: tiap soal muncul 1x, jadi benar = benar percobaan pertama.
+      if (answer.correct) setCorrectCount((count) => count + 1);
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : "Jawaban belum terkirim. Coba lagi.");
     } finally {
@@ -231,13 +260,6 @@ function QuizContent() {
   }
 
   function nextQuestion() {
-    // Rotasi: soal yang salah (mode latihan topik, belum pernah diulang)
-    // kembali 3 soal kemudian — disisipkan di posisi index+4.
-    if (result && !result.correct && mode === "topic" && current && !retried.has(current.id)) {
-      const insertAt = Math.min(index + 4, questions.length);
-      setQuestions((before) => [...before.slice(0, insertAt), current, ...before.slice(insertAt)]);
-      setRetried((before) => new Set(before).add(current.id));
-    }
     setIndex((value) => value + 1);
     setChoice(null);
     setAnswerText("");
@@ -266,6 +288,11 @@ function QuizContent() {
             {freeCount > 0 ? <span className="source-count">{sourceTopic?.title || "Topik"} · {freeCount} soal</span> : <span className="source-empty">Belum ada soal</span>}
           </button>
         </div>
+        <div className="source-options" role="radiogroup" aria-label="Pilih jumlah soal">
+          {([10, 15, 20] as JumlahSoal[]).map((jumlah) => <button key={jumlah} type="button" role="radio" aria-checked={jumlahSoal === jumlah} disabled={busy} className={`source-option${jumlahSoal === jumlah ? " selected" : ""}`} onClick={() => setJumlahSoal(jumlah)}>
+            <span className="source-option-head"><strong>{jumlah} soal</strong><span className="source-option-check">{jumlahSoal === jumlah && <Check size={15} />}</span></span>
+          </button>)}
+        </div>
         <button type="button" className="button primary source-start" disabled={!sourceChoice || busy} onClick={() => { setError(""); setSourceStarted(true); }}>Mulai Latihan <ArrowRight size={18} /></button>
       </>}
     </section>}
@@ -274,6 +301,9 @@ function QuizContent() {
     {mode === "topic" && sourceStarted && busy && <div className="message-card inline-loading"><div className="mini-spinner" /><p>Menyiapkan soal dari server…</p></div>}
     {!busy && error && questions.length === 0 && sourceStarted && <div className="message-card"><div className="mascot-disc"><NaraMascot small /></div><p>{error}</p>{mode === "topic" ? <button className="button secondary" onClick={() => { setError(""); setSourceStarted(false); }}>Pilih sumber lain</button> : <button className="button secondary" onClick={() => window.location.reload()}>Coba lagi</button>}</div>}
     {!busy && current && subject && topic && <section className="quiz-card">
+      {mode === "topic" && isianTarget > 0 && isianAktual < isianTarget && <p className="notice" role="status">{isianAktual === 0
+        ? `Sesi ini tanpa soal isian karena topik ini belum punya soal isian.`
+        : `Topik ini baru punya ${isianAktual} soal isian, jadi sesi ini ada ${isianAktual} soal isian.`}</p>}
       <div className="quiz-topline"><div className="quiz-subject"><span className="subject-icon" style={{ color: subject.color, background: subject.tint }}>{subject.icon}</span><div><strong>{subject.name} • {topic.title}</strong></div></div><div className="quiz-topline-right"><span className="quiz-stars-chip"><Star size={15} fill="currentColor" />+10</span><span className="question-counter">{index + 1} / {questions.length}</span></div></div>
       <div className="quiz-progress"><span style={{ width: `${((index + (result ? 1 : 0)) / questions.length) * 100}%`, background: subject.color }} /></div>
       <div className="quiz-difficult-row"><button className={`flag-button ${isMarked ? "marked" : ""}`} onClick={toggleDifficult} disabled={markBusy} aria-pressed={isMarked}><Flag size={18} fill={isMarked ? "currentColor" : "none"} />{isMarked ? "Soal ditandai sulit" : "Soal ini susah"}</button><span>Guru bisa melihat soal yang ditandai</span></div>
@@ -312,7 +342,7 @@ function QuizContent() {
       {error && questions.length > 0 && <p className="notice" role="status">{error}</p>}
       {result && <div className={`answer-result ${result.correct ? "success" : "try-again"}`} role="status">
         <span className="result-icon">{result.correct ? <Check size={21} /> : <Heart size={21} />}</span><div><strong>{result.correct ? "Hebat, jawabanmu benar!" : "Belum tepat, yuk belajar lagi."}</strong><p>{result.explanation}</p>{!result.correct && result.expectedAnswer !== undefined && <p className="answer-expected">Jawaban yang diharapkan: {result.expectedAnswer}</p>}<small>Rujukan: {current.sourceLocator || "materi belajar Kelas 4"}</small></div>
-        {result.correct && !retried.has(current.id) && <span className="floating-star">⭐ +10</span>}
+        {result.correct && <span className="floating-star">⭐ +10</span>}
       </div>}
       <div className="quiz-sources"><span><BookOpen size={16} /> Rujukan materi</span><div>{sourceLinks.map((source) => <a href={source.url} target="_blank" rel="noreferrer" key={source.id}>{source.title} ↗</a>)}</div></div>
       <div className="quiz-controls">{!result ? <button className="button primary" disabled={!canSubmit || submitting} onClick={submitAnswer}>{submitting ? "Memeriksa…" : "Periksa dulu, baru lanjut"} <ArrowRight size={18} /></button> : <button className="button primary" onClick={nextQuestion}>{index + 1 === questions.length ? "Lihat hasil" : "Soal berikutnya"} <ArrowRight size={18} /></button>}</div>
@@ -328,3 +358,4 @@ function QuizContent() {
     {toast && <div className="toast" role="status">{toast}</div>}
   </div>;
 }
+
