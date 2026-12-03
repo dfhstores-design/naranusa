@@ -151,8 +151,14 @@ function QuizContent() {
           const isianAmbil = isianPool.slice(0, targetIsian);
           const sisaSlot = Math.max(jumlahSoal - isianAmbil.length, 0);
           const pgAmbil = pgPool.slice(0, sisaSlot);
-          const sesi = shuffled([...isianAmbil, ...pgAmbil]);
-          adaIsian = isianAmbil.length;
+          // Backfill: bila PG habis dan slot masih tersisa, isi dari sisa pool
+          // isian (lanjutkan slice dari posisi target) sampai jumlahSoal atau
+          // isianPool habis. Bisa membuat jumlah isian melebihi target — itu
+          // disengaja; catatan isian hanya tampil bila isianAktual < isianTarget.
+          const kekurangan = jumlahSoal - isianAmbil.length - pgAmbil.length;
+          const isianTambahan = kekurangan > 0 ? isianPool.slice(isianAmbil.length, isianAmbil.length + kekurangan) : [];
+          const sesi = shuffled([...isianAmbil, ...isianTambahan, ...pgAmbil]);
+          adaIsian = isianAmbil.length + isianTambahan.length;
           merged = sesi;
         }
         if (mode === "misi") merged = lists.map((list) => list[0]).filter((item): item is PublicQuestion => !!item);
@@ -204,6 +210,9 @@ function QuizContent() {
   const erlanggaCount = sourceTopic?.soalErlangga ?? 0;
   const freeCount = sourceTopic?.soalBebas ?? 0;
   const canSubmit = currentIsIsian ? answerText.trim().length > 0 : choice !== null;
+  // Catatan jujur: sesi lebih pendek dari pilihan karena pool total < jumlahSoal
+  // (backfill pun tidak cukup). Hanya berlaku di mode topik.
+  const sesiLebihPendek = mode === "topic" && questions.length > 0 && questions.length < jumlahSoal;
 
   async function submitAnswer() {
     if (!current || result || submitting) return;
@@ -301,6 +310,7 @@ function QuizContent() {
     {mode === "topic" && sourceStarted && busy && <div className="message-card inline-loading"><div className="mini-spinner" /><p>Menyiapkan soal dari server…</p></div>}
     {!busy && error && questions.length === 0 && sourceStarted && <div className="message-card"><div className="mascot-disc"><NaraMascot small /></div><p>{error}</p>{mode === "topic" ? <button className="button secondary" onClick={() => { setError(""); setSourceStarted(false); }}>Pilih sumber lain</button> : <button className="button secondary" onClick={() => window.location.reload()}>Coba lagi</button>}</div>}
     {!busy && current && subject && topic && <section className="quiz-card">
+      {sesiLebihPendek && <p className="notice" role="status">{`Kamu memilih ${jumlahSoal} soal, tapi topik ini baru punya ${questions.length} soal, jadi sesi ini ada ${questions.length} soal.`}</p>}
       {mode === "topic" && isianTarget > 0 && isianAktual < isianTarget && <p className="notice" role="status">{isianAktual === 0
         ? `Sesi ini tanpa soal isian karena topik ini belum punya soal isian.`
         : `Topik ini baru punya ${isianAktual} soal isian, jadi sesi ini ada ${isianAktual} soal isian.`}</p>}
