@@ -10,7 +10,7 @@ export const metadata: Metadata = {
   applicationName: "NaraNusa",
   manifest: `${basePath}/manifest.webmanifest`,
   appleWebApp: { capable: true, title: "NaraNusa", statusBarStyle: "default" },
-  icons: { icon: `${basePath}/icon.svg`, apple: `${basePath}/icon.svg` },
+  icons: { icon: `${basePath}/icon.svg`, apple: `${basePath}/icon-512.png` },
 };
 
 export const viewport: Viewport = {
