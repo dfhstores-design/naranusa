@@ -7,13 +7,15 @@ import AppShell, { useSessionUser } from "@/components/app-shell";
 import {
   ApiError,
   gasAction,
+  LatihanBab,
+  LatihanCekHasil,
+  LatihanMode,
   LatihanPaket,
   LatihanTopik,
   readGasStagingFromUrl,
   TkaPackage,
   TkaQuestion,
   TkaHasilItem,
-  TkaSubmitResult,
 } from "@/lib/api";
 import {
   bangunPayloadJawaban,
@@ -30,6 +32,18 @@ import "@/components/latihan.css";
 
 type Fase = "pilih" | "mengerjakan" | "hasil";
 type TampilanHasil = "ringkasan" | "bahas";
+type LangkahPilih = "mode" | "bab" | "jumlah";
+type ModePilih = "perbab" | "ujian";
+type JumlahSoal = 10 | 20 | 30;
+
+// Konfigurasi satu sesi latihan, dipakai untuk mulai & ulangi.
+type Konfigurasi = {
+  mode: string;
+  bab: string[];
+  jumlah: JumlahSoal;
+  label: string;
+  multiBab: boolean;
+};
 
 function hurufKeIndeks(huruf: string): number {
   return huruf.trim().toUpperCase().charCodeAt(0) - 65;
@@ -46,6 +60,12 @@ function parseKunciKategori(kunci: string): string[] {
   return kunci.split(",").map((s) => s.trim());
 }
 
+function labelDariBab(bab: string[]): string {
+  if (bab.length === 0) return "Latihan";
+  if (bab.length === 1) return bab[0];
+  return `${bab[0]} +${bab.length - 1} bab lain`;
+}
+
 export default function LatihanScreen({ mapel = "mtk" }: { mapel?: "mtk" | "bi" }) {
   return <AppShell audience="student" title="Latihan biasa"><LatihanContent mapel={mapel} /></AppShell>;
 }
@@ -58,7 +78,7 @@ function LatihanContent({ mapel }: { mapel: "mtk" | "bi" }) {
   const [paket, setPaket] = useState<LatihanPaket | null>(null);
   const [jawaban, setJawaban] = useState<Jawaban>({});
   const [aktif, setAktif] = useState(0);
-  const [hasil, setHasil] = useState<TkaSubmitResult | null>(null);
+  const [hasil, setHasil] = useState<LatihanCekHasil | null>(null);
   const [tampilanHasil, setTampilanHasil] = useState<TampilanHasil>("ringkasan");
   const [bahasId, setBahasId] = useState<string | null>(null);
   const [busyTopik, setBusyTopik] = useState(false);
@@ -66,6 +86,14 @@ function LatihanContent({ mapel }: { mapel: "mtk" | "bi" }) {
   const [busyKirim, setBusyKirim] = useState(false);
   const [error, setError] = useState("");
   const [networkError, setNetworkError] = useState(false);
+
+  // Langkah pemilihan (fase pilih).
+  const [langkah, setLangkah] = useState<LangkahPilih>("mode");
+  const [modePilih, setModePilih] = useState<ModePilih>("perbab");
+  const [bukuAktif, setBukuAktif] = useState<string>("");
+  const [presetAktif, setPresetAktif] = useState<{ mode: string; judul: string; bab: string[]; jumlah: number } | null>(null);
+  const [babTerpilih, setBabTerpilih] = useState<string[]>([]);
+  const [konfigurasi, setKonfigurasi] = useState<Konfigurasi | null>(null);
 
   useEffect(() => {
     readGasStagingFromUrl();
@@ -84,6 +112,32 @@ function LatihanContent({ mapel }: { mapel: "mtk" | "bi" }) {
   const jumlahDijawab = paket
     ? paket.questions.reduce((acc, q) => acc + (jawabanSudah(q, jawaban) ? 1 : 0), 0)
     : 0;
+
+  // Daftar buku + bab tersedia (kosong bila topik belum termuat).
+  const daftarBuku = useMemo(() => topik?.buku ?? [], [topik]);
+  const daftarBab = useMemo(() => topik?.bab ?? [], [topik]);
+  const daftarMode = useMemo(() => topik?.mode ?? [], [topik]);
+
+  // Bila buku aktif kosong dan hanya ada 1 buku, pilih otomatis.
+  useEffect(() => {
+    if (!topik) return;
+    if (bukuAktif !== "" && daftarBuku.some((b) => b.sumber_id === bukuAktif)) return;
+    if (daftarBuku.length > 0) setBukuAktif(daftarBuku[0].sumber_id);
+  }, [topik, bukuAktif, daftarBuku]);
+
+  const babBukuAktif: LatihanBab[] = useMemo(() => {
+    if (bukuAktif === "") return daftarBab;
+    const cocok = daftarBab.filter((b) => b.sumber_id === bukuAktif);
+    return cocok.length > 0 ? cocok : daftarBab;
+  }, [daftarBab, bukuAktif]);
+
+  // Setiap preset dipetakan ke sumber_id bukunya; bisa jadi lebih dari satu
+  // preset per id (satu per buku). Buku sebuah preset dikenali dari bab-babnya;
+  // di sini kita cari mode yang semua bab-nya ada di buku aktif.
+  const presetBukuAktif = useMemo(() => {
+    const babBuku = new Set(babBukuAktif.map((b) => b.bab));
+    return daftarMode.filter((m) => m.bab.some((judul) => babBuku.has(judul)));
+  }, [daftarMode, babBukuAktif]);
 
   async function muatTopik() {
     if (busyTopik) return;
@@ -110,7 +164,7 @@ function LatihanContent({ mapel }: { mapel: "mtk" | "bi" }) {
     }
   }
 
-  async function mulaiLatihan(bab: string, subbab: string) {
+  async function mulaiLatihan(konfig: Konfigurasi) {
     if (busyPaket) return;
     const token = readSessionToken();
     if (!token) {
@@ -124,8 +178,9 @@ function LatihanContent({ mapel }: { mapel: "mtk" | "bi" }) {
       const response = await gasAction<LatihanPaket>("latihan.getPaket", {
         token,
         mapel,
-        bab,
-        subbab,
+        mode: konfig.mode,
+        bab: konfig.bab,
+        jumlah: konfig.jumlah,
       });
       setPaket(response);
       setJawaban({});
@@ -133,6 +188,7 @@ function LatihanContent({ mapel }: { mapel: "mtk" | "bi" }) {
       setHasil(null);
       setTampilanHasil("ringkasan");
       setBahasId(null);
+      setKonfigurasi(konfig);
       setFase("mengerjakan");
     } catch (reason) {
       if (reason instanceof ApiError && reason.code === "NETWORK") {
@@ -164,10 +220,12 @@ function LatihanContent({ mapel }: { mapel: "mtk" | "bi" }) {
     setError("");
     setNetworkError(false);
     try {
-      const response = await gasAction<TkaSubmitResult>("latihan.submit", {
+      const response = await gasAction<LatihanCekHasil>("latihan.submit", {
         token,
         attemptId: paket.attemptId,
-        jawaban: bangunPayloadJawaban({ questions: paket.questions } as TkaPackage, jawaban),
+        // LatihanQuestion = TkaQuestion + bab/subbab; bangunPayloadJawaban
+        // hanya membaca id/tipe_soal/opsi — teruskan sebagai TkaQuestion[].
+        jawaban: bangunPayloadJawaban({ questions: paket.questions as TkaQuestion[] } as TkaPackage, jawaban),
       });
       setHasil(response);
       setTampilanHasil("ringkasan");
@@ -221,12 +279,75 @@ function LatihanContent({ mapel }: { mapel: "mtk" | "bi" }) {
     setBahasId(null);
     setError("");
     setNetworkError(false);
+    setKonfigurasi(null);
+    setLangkah("mode");
+    setModePilih("perbab");
+    setPresetAktif(null);
+    setBabTerpilih([]);
     setFase("pilih");
   }
 
-  function ulangiSubbab() {
-    if (!paket) return;
-    void mulaiLatihan(paket.bab, paket.subbab);
+  function ulangiLatihan() {
+    if (!konfigurasi) return;
+    void mulaiLatihan(konfigurasi);
+  }
+
+  // Pindah ke langkah pemilihan bab (per bab) atau langsung ke jumlah (preset).
+  function bukaPerBab() {
+    setModePilih("perbab");
+    setPresetAktif(null);
+    setBabTerpilih([]);
+    setLangkah("bab");
+  }
+
+  function bukaPreset(preset: { mode: string; judul: string; bab: string[]; jumlah: number }) {
+    if (preset.jumlah === 0) return;
+    setModePilih("ujian");
+    setPresetAktif(preset);
+    setBabTerpilih(preset.bab);
+    setLangkah("jumlah");
+  }
+
+  function toggleBab(judul: string) {
+    setBabTerpilih((prev) => prev.includes(judul) ? prev.filter((b) => b !== judul) : [...prev, judul]);
+  }
+
+  // Pool soal untuk konfigurasi terpilih (dipakai peringatan cap).
+  function poolUntuk(bab: string[], mode: string): number {
+    if (mode !== "perbab") {
+      // Preset aktif membawa jumlah pool-nya sendiri; tanpa preset aktif
+      // pool tidak bisa ditentukan (id preset duplikat antar buku).
+      return presetAktif?.jumlah ?? 0;
+    }
+    let total = 0;
+    for (const judul of bab) {
+      const entri = daftarBab.find((b) => b.bab === judul);
+      if (entri) total += entri.jumlah;
+    }
+    return total;
+  }
+
+  function konfirmasiJumlah(jumlah: JumlahSoal) {
+    if (modePilih === "ujian" && presetAktif) {
+      const konfig: Konfigurasi = {
+        mode: presetAktif.mode,
+        bab: presetAktif.bab,
+        jumlah,
+        label: presetAktif.judul,
+        multiBab: presetAktif.bab.length > 1,
+      };
+      void mulaiLatihan(konfig);
+      return;
+    }
+    if (babTerpilih.length === 0) return;
+    const konfig: Konfigurasi = {
+      mode: "perbab",
+      bab: babTerpilih,
+      jumlah,
+      label: labelDariBab(babTerpilih),
+      multiBab: babTerpilih.length > 1,
+    };
+    void mulaiLatihan(konfig);
   }
 
   const displayName = user?.nama_tampilan?.trim() || user?.username || "Teman";
@@ -248,45 +369,196 @@ function LatihanContent({ mapel }: { mapel: "mtk" | "bi" }) {
 
   // Fase PILIH ------------------------------------------------------------
   if (fase === "pilih") {
-    // Kelompokkan sub-bab per bab, urutan sesuai jawaban server.
-    const perBab: { bab: string; items: { subbab: string; jumlah: number }[] }[] = [];
-    for (const item of topik?.topik ?? []) {
-      const grup = perBab.find((g) => g.bab === item.bab);
-      if (grup) grup.items.push({ subbab: item.subbab, jumlah: item.jumlah });
-      else perBab.push({ bab: item.bab, items: [{ subbab: item.subbab, jumlah: item.jumlah }] });
-    }
+    // Header kecil dengan tombol kembali antar langkah.
+    const headerLangkah = <div className="content-toolbar">
+      <button
+        type="button"
+        className="back-link"
+        onClick={() => {
+          if (langkah === "jumlah") {
+            if (modePilih === "ujian") { setLangkah("mode"); setPresetAktif(null); setBabTerpilih([]); }
+            else setLangkah("bab");
+          } else if (langkah === "bab") {
+            setLangkah("mode");
+          }
+        }}
+      ><X size={18} /> {langkah === "mode" ? "Tutup" : "Kembali"}</button>
+      <span className="pill-label">{langkah === "mode" ? "Latihan biasa" : `Latihan — ${MAPEL_LABEL}`}</span>
+    </div>;
 
     return <div className="student-alignment tka-screen latihan-screen">
-      <div className="content-toolbar">
-        <Link href="/" className="back-link"><X size={18} /> Tutup</Link>
-        <span className="pill-label">Latihan biasa</span>
-      </div>
+      {langkah === "mode"
+        ? <div className="content-toolbar">
+            <Link href="/" className="back-link"><X size={18} /> Tutup</Link>
+            <span className="pill-label">Latihan biasa</span>
+          </div>
+        : headerLangkah}
 
       <section className="quiz-card tka-start-card">
         <h2 className="tka-title">Latihan — {MAPEL_LABEL}</h2>
-        <p className="latihan-pilih-desc">Pilih satu sub-bab. Setiap sub-bab berisi 20 soal. Kerjakan dulu sampai selesai, setelah dapat skor baru bisa bahas soal satu per satu.</p>
 
         {networkError && kartuInternet}
         {error && !networkError && <div className="notice" role="alert">{error}</div>}
         {busyTopik && !topik && <p className="tka-empty">Memuat daftar latihan…</p>}
-        {!busyTopik && topik && topik.topik.length === 0 && <p className="tka-empty">Belum ada soal latihan.</p>}
 
-        {perBab.map((grup) => <div key={grup.bab} className="latihan-topik-bab">
-          <h3 className="latihan-topik-judul">{grup.bab}</h3>
+        {topik && (
+          <p className="latihan-pilih-desc">
+            {langkah === "mode" && "Pilih mode latihan dulu. Mau latihan per bab atau ujian? Kerjakan dulu sampai selesai, setelah dapat skor baru bisa bahas soal satu per satu."}
+            {langkah === "bab" && "Pilih bab yang mau dilatih. Kamu bebas memilih lebih dari satu bab."}
+            {langkah === "jumlah" && "Pilih jumlah soal. Latihan akan berhenti kalau soal habis."}
+          </p>
+        )}
+
+        {!busyTopik && topik && daftarBab.length === 0 && <p className="tka-empty">Belum ada soal latihan.</p>}
+
+        {/* Pemilih buku: hanya bila ada >1 buku; pilih buku dulu, baru mode/bab (D2). */}
+        {topik && daftarBuku.length > 1 && (langkah === "mode" || langkah === "bab") && <div className="latihan-topik-bab">
+          <h3 className="latihan-topik-judul">Buku</h3>
           <div className="latihan-topik-list">
-            {grup.items.map((item) => <button
-              key={`${grup.bab}::${item.subbab}`}
+            {daftarBuku.map((buku) => <button
+              key={buku.sumber_id}
               type="button"
               className="latihan-topik-btn"
-              disabled={busyPaket}
-              onClick={() => { void mulaiLatihan(grup.bab, item.subbab); }}
+              aria-pressed={bukuAktif === buku.sumber_id}
+              onClick={() => { setBukuAktif(buku.sumber_id); setBabTerpilih([]); setPresetAktif(null); }}
             >
-              <span>{item.subbab}</span>
-              <span className="latihan-topik-jumlah">{item.jumlah} soal</span>
-              <ArrowRight size={18} aria-hidden="true" />
+              <span>{buku.judul}</span>
+              {bukuAktif === buku.sumber_id && <Check size={18} aria-hidden="true" />}
             </button>)}
           </div>
-        </div>)}
+        </div>}
+
+        {/* LANGKAH 1 — pilih mode. */}
+        {topik && langkah === "mode" && <div className="latihan-topik-list" style={{ marginTop: 12 }}>
+          <button
+            type="button"
+            className="latihan-topik-btn"
+            disabled={busyPaket}
+            onClick={bukaPerBab}
+          >
+            <span>Latihan per bab<small style={{ display: "block", fontWeight: 400, color: "var(--color-text-muted, #6b7280)" }}>Pilih bab sendiri, bisa lebih dari satu.</small></span>
+            <ArrowRight size={18} aria-hidden="true" />
+          </button>
+          <button
+            type="button"
+            className="latihan-topik-btn"
+            disabled={busyPaket}
+            onClick={() => { setModePilih("ujian"); }}
+            aria-pressed={modePilih === "ujian"}
+          >
+            <span>Latihan ujian<small style={{ display: "block", fontWeight: 400, color: "var(--color-text-muted, #6b7280)" }}>Latihan seperti UTS/UAS dengan bab yang sudah ditentukan.</small></span>
+            <ArrowRight size={18} aria-hidden="true" />
+          </button>
+        </div>}
+
+        {/* LANGKAH 2 — per bab: pilih bab bercentang. */}
+        {topik && langkah === "bab" && <div>
+          {babBukuAktif.length === 0 && <p className="tka-empty">Belum ada soal latihan.</p>}
+          {babBukuAktif.map((entri) => <div key={`${entri.sumber_id}::${entri.bab}`} className="latihan-topik-bab">
+            <button
+              type="button"
+              className="latihan-topik-btn"
+              aria-pressed={babTerpilih.includes(entri.bab)}
+              onClick={() => toggleBab(entri.bab)}
+            >
+              <span className="tka-check-box" aria-hidden="true">{babTerpilih.includes(entri.bab) ? <Check size={14} /> : null}</span>
+              <span>{entri.bab}</span>
+              <span className="latihan-topik-jumlah">{entri.jumlah} soal</span>
+            </button>
+          </div>)}
+          <div className="tka-nav-row" style={{ marginTop: 16 }}>
+            <button type="button" className="button secondary" onClick={() => setLangkah("mode")}>Kembali</button>
+            <button
+              type="button"
+              className="button primary"
+              disabled={busyPaket || babTerpilih.length === 0}
+              onClick={() => setLangkah("jumlah")}
+            >Lanjut <ArrowRight size={18} /></button>
+          </div>
+        </div>}
+
+        {/* LANGKAH 2/b — ujian: pilih preset (bab tampil sebagai teks). */}
+        {topik && langkah === "mode" && modePilih === "ujian" && <div>
+          <h3 className="latihan-topik-judul">Pilih ujian</h3>
+          {presetBukuAktif.length === 0 && <p className="tka-empty">Belum ada ujian untuk buku ini.</p>}
+          {presetBukuAktif.map((mode: LatihanMode) => {
+            const terkunci = mode.jumlah === 0;
+            return <div key={`${mode.id}::${mode.bab.join("|")}`} className="latihan-topik-bab">
+              <button
+                type="button"
+                className="latihan-topik-btn"
+                disabled={busyPaket || terkunci}
+                aria-disabled={terkunci}
+                onClick={() => bukaPreset({ mode: mode.id, judul: mode.label, bab: mode.bab, jumlah: mode.jumlah })}
+              >
+                <span>
+                  {mode.label}
+                  <small style={{ display: "block", fontWeight: 400, color: "var(--color-text-muted, #6b7280)" }}>
+                    {mode.bab.join(" · ")}
+                  </small>
+                  <small style={{ display: "block", fontWeight: 600, color: "var(--color-text-muted, #6b7280)" }}>
+                    {terkunci ? "Belum ada soal — segera hadir" : `${mode.jumlah} soal`}
+                  </small>
+                </span>
+                {!terkunci && <ArrowRight size={18} aria-hidden="true" />}
+              </button>
+            </div>;
+          })}
+          <div className="tka-nav-row" style={{ marginTop: 16 }}>
+            <button type="button" className="button secondary" onClick={() => setModePilih("perbab")}>Kembali</button>
+          </div>
+        </div>}
+
+        {/* LANGKAH 3 — jumlah soal. */}
+        {topik && langkah === "jumlah" && <div>
+          {presetAktif && <div className="latihan-topik-bab">
+            <h3 className="latihan-topik-judul">{presetAktif.judul}</h3>
+            <p className="latihan-pilih-desc">{presetAktif.bab.join(" · ")}</p>
+          </div>}
+          {!presetAktif && <div className="latihan-topik-bab">
+            <h3 className="latihan-topik-judul">Bab terpilih</h3>
+            <p className="latihan-pilih-desc">{babTerpilih.join(" · ")}</p>
+          </div>}
+
+          {(() => {
+            const pool = poolUntuk(babTerpilih, presetAktif ? presetAktif.mode : "perbab");
+            return <div className="latihan-topik-list">
+              {([10, 20, 30] as JumlahSoal[]).map((jumlah) => {
+                const kurang = pool > 0 && pool < jumlah;
+                return <button
+                  key={jumlah}
+                  type="button"
+                  className="latihan-topik-btn"
+                  disabled={busyPaket}
+                  onClick={() => konfirmasiJumlah(jumlah)}
+                >
+                  <span>
+                    {jumlah} soal
+                    {kurang && <small style={{ display: "block", fontWeight: 400, color: "var(--color-text-muted, #6b7280)" }}>
+                      Soal yang ada {pool} — semuanya dikasih ya
+                    </small>}
+                  </span>
+                  <ArrowRight size={18} aria-hidden="true" />
+                </button>;
+              })}
+            </div>;
+          })()}
+
+          {(() => {
+            const pool = poolUntuk(babTerpilih, presetAktif ? presetAktif.mode : "perbab");
+            if (pool === 0) return <div className="notice" role="alert">Belum ada soal untuk pilihan ini.</div>;
+            return null;
+          })()}
+
+          <div className="tka-nav-row" style={{ marginTop: 16 }}>
+            <button type="button" className="button secondary" disabled={busyPaket} onClick={() => {
+              if (presetAktif) setLangkah("mode");
+              else setLangkah("bab");
+            }}>Kembali</button>
+          </div>
+        </div>}
+
+        {busyPaket && <p className="tka-empty">Menyiapkan soal…</p>}
       </section>
     </div>;
   }
@@ -294,6 +566,7 @@ function LatihanContent({ mapel }: { mapel: "mtk" | "bi" }) {
   // Fase MENGERJAKAN ------------------------------------------------------
   if (fase === "mengerjakan" && paket && pertanyaanAktif) {
     const progres = totalSoal > 0 ? (jumlahDijawab / totalSoal) * 100 : 0;
+    const labelMengerjakan = konfigurasi?.label ?? labelDariBab(paket.bab);
 
     if (networkError) {
       return <div className="student-alignment tka-screen latihan-screen">
@@ -313,7 +586,7 @@ function LatihanContent({ mapel }: { mapel: "mtk" | "bi" }) {
         <button type="button" className="back-link" onClick={() => {
           if (window.confirm("Keluar dari latihan? Jawaban yang belum dikumpulkan akan hilang.")) kembaliKePilih();
         }}><X size={18} /> Keluar</button>
-        <span className="pill-label">Latihan — {paket.bab} — {paket.subbab}</span>
+        <span className="pill-label">Latihan — {labelMengerjakan}</span>
       </div>
 
       <div className="tka-header">
@@ -377,6 +650,8 @@ function LatihanContent({ mapel }: { mapel: "mtk" | "bi" }) {
     const soalBahas = bahasId
       ? paket.questions.map((q, i) => ({ q, i, h: hasilById.get(q.id) })).find((item) => item.q.id === bahasId)
       : null;
+    const labelHasil = konfigurasi?.label ?? labelDariBab(paket.bab);
+    const multiBab = (konfigurasi?.multiBab ?? paket.bab.length > 1) || hasil.perBab.length > 1;
 
     // Tampilan BAHAS — detail satu soal.
     if (tampilanHasil === "bahas" && soalBahas && soalBahas.h) {
@@ -384,7 +659,7 @@ function LatihanContent({ mapel }: { mapel: "mtk" | "bi" }) {
       return <div className="student-alignment tka-screen latihan-screen">
         <div className="content-toolbar">
           <button type="button" className="back-link" onClick={() => setBahasId(null)}><X size={18} /> Daftar soal</button>
-          <span className="pill-label">Bahas soal — {paket.bab} — {paket.subbab}</span>
+          <span className="pill-label">Bahas soal — {labelHasil}</span>
         </div>
 
         <section className="quiz-card latihan-bahas-card">
@@ -423,7 +698,7 @@ function LatihanContent({ mapel }: { mapel: "mtk" | "bi" }) {
       return <div className="student-alignment tka-screen latihan-screen">
         <div className="content-toolbar">
           <button type="button" className="back-link" onClick={() => setTampilanHasil("ringkasan")}><X size={18} /> Hasil</button>
-          <span className="pill-label">Bahas soal — {paket.bab} — {paket.subbab}</span>
+          <span className="pill-label">Bahas soal — {labelHasil}</span>
         </div>
 
         <section className="quiz-card">
@@ -461,7 +736,7 @@ function LatihanContent({ mapel }: { mapel: "mtk" | "bi" }) {
     return <div className="student-alignment tka-screen latihan-screen">
       <div className="content-toolbar">
         <Link href="/" className="back-link"><X size={18} /> Tutup</Link>
-        <span className="pill-label">Latihan — {paket.bab} — {paket.subbab}</span>
+        <span className="pill-label">Latihan — {labelHasil}</span>
       </div>
 
       <section className="quiz-card tka-hasil-card">
@@ -469,6 +744,18 @@ function LatihanContent({ mapel }: { mapel: "mtk" | "bi" }) {
         <div className="tka-skor">{Math.round(hasil.skor * 10) / 10}</div>
         <p className="tka-skor-sub">Benar {hasil.benar} dari {hasil.total} soal</p>
         {hasil.benar === hasil.total && <p className="tka-empty">Semua benar — hebat, {displayName}!</p>}
+        {paket.kurang && <div className="notice" role="status">
+          Soal yang ada hanya {paket.jumlahDiberi} dari {paket.jumlahDiminta} yang diminta — semuanya sudah dikasih.
+        </div>}
+        {multiBab && hasil.perBab.length > 1 && <div className="latihan-topik-bab">
+          <h3 className="latihan-topik-judul">Hasil per bab</h3>
+          <ul className="latihan-topik-list" style={{ listStyle: "none", padding: 0, margin: 0 }}>
+            {hasil.perBab.map((baris) => <li key={baris.bab} className="latihan-topik-btn" style={{ cursor: "default" }}>
+              <span>{baris.bab}</span>
+              <span className="latihan-topik-jumlah">{baris.benar}/{baris.total}</span>
+            </li>)}
+          </ul>
+        </div>}
         {error && <div className="notice" role="alert">{error}</div>}
       </section>
 
@@ -476,8 +763,8 @@ function LatihanContent({ mapel }: { mapel: "mtk" | "bi" }) {
         <button type="button" className="button primary" onClick={() => setTampilanHasil("bahas")}>
           Bahas soal <ArrowRight size={18} />
         </button>
-        <button type="button" className="button secondary" disabled={busyPaket} onClick={ulangiSubbab}>Ulangi sub-bab ini</button>
-        <button type="button" className="button secondary" onClick={kembaliKePilih}>Pilih sub-bab lain</button>
+        <button type="button" className="button secondary" disabled={busyPaket || !konfigurasi} onClick={ulangiLatihan}>Ulangi latihan ini</button>
+        <button type="button" className="button secondary" onClick={kembaliKePilih}>Pilih latihan lain</button>
         <Link className="button secondary" href="/">Kembali ke Beranda</Link>
       </div>
     </div>;
@@ -491,7 +778,7 @@ function LatihanContent({ mapel }: { mapel: "mtk" | "bi" }) {
     </div>
     <div className="message-card">
       <p>Paket latihan tidak ditemukan. Mulai lagi dari awal, ya.</p>
-      <button type="button" className="button primary" onClick={kembaliKePilih}>Pilih sub-bab</button>
+      <button type="button" className="button primary" onClick={kembaliKePilih}>Pilih latihan</button>
     </div>
   </div>;
 }

@@ -84,9 +84,10 @@ test("profile character selection and practice source clusters use the v6 server
   }
 });
 
-test("latihan biasa v1: route splits by mapel, dashboard links to it, no per-question check", () => {
+test("latihan biasa v2: route splits by mapel, dashboard links to it, mode/bab/jumlah picks from getTopik", () => {
   const page = read("src/app/latihan/page.tsx");
   const screen = read("src/components/latihan-screen.tsx");
+  const api = read("src/lib/api.ts");
   const dashboard = read("src/components/learning-dashboard.tsx");
   const tka = read("src/components/tka-screen.tsx");
   // Rute /latihan/ ada (file page) dan membagi Kelas 6 (?mapel=mtk) vs
@@ -98,7 +99,7 @@ test("latihan biasa v1: route splits by mapel, dashboard links to it, no per-que
   assert.match(page, /params\.get\("mapel"\)/);
   assert.match(page, /m === "mtk" \|\| m === "bi"/);
   assert.match(page, /<LatihanScreen mapel=\{mapel\} \/>/);
-  // Layar latihan memakai ulang render soal TKA dan endpoint latihan.
+  // Layar latihan memakai ulang render soal TKA dan endpoint latihan v2.
   assert.match(screen, /QuestionBody/);
   assert.match(screen, /from "@\/components\/tka-screen"/);
   assert.match(screen, /"latihan\.getTopik"/);
@@ -107,15 +108,41 @@ test("latihan biasa v1: route splits by mapel, dashboard links to it, no per-que
   assert.match(screen, /Bahas soal/);
   assert.doesNotMatch(screen, /Ragu-ragu/);
   assert.doesNotMatch(screen, />Periksa</);
+  // Kontrak v2: getPaket kirim mode + bab array + jumlah (bukan subbab).
+  assert.match(screen, /mode: konfig\.mode/);
+  assert.match(screen, /bab: konfig\.bab/);
+  assert.match(screen, /jumlah: konfig\.jumlah/);
+  assert.doesNotMatch(screen, /subbab,/);
+  // Langkah pilih: mode -> bab/jumlah, bukan lagi daftar sub-bab.
+  assert.doesNotMatch(screen, /Pilih satu sub-bab/);
+  assert.match(screen, /Latihan per bab/);
+  assert.match(screen, /Latihan ujian/);
+  assert.match(screen, /Belum ada soal — segera hadir/);
+  assert.match(screen, /Soal yang ada \{pool\} — semuanya dikasih ya/);
+  // Label baru untuk pilih/ulangi.
+  assert.match(screen, /Ulangi latihan ini/);
+  assert.match(screen, /Pilih latihan lain/);
+  assert.doesNotMatch(screen, /Ulangi sub-bab ini/);
+  assert.doesNotMatch(screen, /Pilih sub-bab lain/);
+  // Breakdown per bab di layar hasil.
+  assert.match(screen, /perBab/);
+  // Tipe API v2 tersedia; tipe v1 lama hilang.
+  assert.match(api, /export type LatihanBab/);
+  assert.match(api, /export type LatihanMode/);
+  assert.match(api, /export type LatihanPaket/);
+  assert.match(api, /export type LatihanCekHasil/);
+  assert.match(api, /perBab: LatihanPerBab\[\]/);
+  assert.doesNotMatch(api, /LatihanTopikItem/);
   // TKA diekspor untuk dipakai ulang (tanpa perubahan logika).
   assert.match(tka, /export function QuestionBody/);
   assert.match(tka, /export function deteksiKategori/);
   assert.match(tka, /export function bangunPayloadJawaban/);
   assert.match(tka, /export function jawabanSudah/);
-  // Dashboard Kelas 6: kartu Latihan biasa terbuka, tanpa badge Segera.
+  // Dashboard Kelas 6: kartu Latihan biasa terbuka, deskripsi baru, tanpa badge Segera.
   assert.match(dashboard, /href="\/latihan\?mapel=mtk"/);
   assert.match(dashboard, /href="\/latihan\?mapel=bi"/);
-  assert.match(dashboard, /Latihan per bab — MTK: 19 bab, 56 sub-bab, 1\.121 soal; BI: 1 bab, 3 sub-bab, 60 soal\./);
+  assert.match(dashboard, /Latihan per bab &amp; ujian — Matematika dan Bahasa Indonesia\./);
+  assert.doesNotMatch(dashboard, /19 bab, 56 sub-bab/);
   assert.doesNotMatch(dashboard, /Segera/);
   // TKA tidak berubah perilakunya: timer + follow-up tetap ada.
   assert.match(tka, /sisaDetik/);
