@@ -34,7 +34,7 @@ type Fase = "pilih" | "mengerjakan" | "hasil";
 type TampilanHasil = "ringkasan" | "bahas";
 type LangkahPilih = "mode" | "bab" | "jumlah";
 type ModePilih = "perbab" | "ujian";
-type JumlahSoal = 10 | 20 | 30;
+type JumlahSoal = 10 | 15 | 20;
 
 // Konfigurasi satu sesi latihan, dipakai untuk mulai & ulangi.
 type Konfigurasi = {
@@ -523,7 +523,7 @@ function LatihanContent({ mapel }: { mapel: "mtk" | "bi" }) {
           {(() => {
             const pool = poolUntuk(babTerpilih, presetAktif ? presetAktif.mode : "perbab");
             return <div className="latihan-topik-list">
-              {([10, 20, 30] as JumlahSoal[]).map((jumlah) => {
+              {([10, 15, 20] as JumlahSoal[]).map((jumlah) => {
                 const kurang = pool > 0 && pool < jumlah;
                 return <button
                   key={jumlah}
