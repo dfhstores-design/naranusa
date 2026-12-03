@@ -29,7 +29,7 @@ h1, h2, h3, p { margin-top: 0; }
 .app-frame { min-height: 100vh; }
 .app-header { position: sticky; top: 0; z-index: 20; display: flex; align-items: center; gap: 24px; min-height: 76px; padding: 10px clamp(16px, 4vw, 56px); border-bottom: 1px solid rgba(231, 231, 240, .86); background: rgba(255, 255, 255, .94); backdrop-filter: blur(14px); }
 .brand-link { display: inline-flex; align-items: center; gap: 10px; flex: 0 0 auto; text-decoration: none; }
-.brand-mark { display: grid; place-items: center; width: 48px; height: 48px; overflow: hidden; border-radius: 16px; background: #249d87; }
+.brand-mark { display: grid; place-items: center; width: 48px; height: 48px; overflow: hidden; border-radius: 16px; background: #f3b545; }
 .brand-mark svg { width: 44px; height: 44px; }
 .brand-text, .brand-link > span:last-child { display: flex; flex-direction: column; gap: 0; }
 .brand-text strong, .brand-link > span:last-child strong { color: #343252; font-size: 17px; font-weight: 900; letter-spacing: -.035em; }
@@ -160,7 +160,7 @@ h1, h2, h3, p { margin-top: 0; }
 .login-page { display: grid; grid-template-columns: minmax(320px, .9fr) minmax(380px, 1.1fr); min-height: 100svh; color: #2f315b; background: #f7f8fc; font-family: "Nunito Variable", Nunito, sans-serif; }
 .login-art { display: flex; flex-direction: column; align-items: center; gap: 16px; padding: 24px clamp(24px, 4vw, 52px); background: #fff8e9; }
 .login-art .brand-link { align-self: flex-start; gap: 14px; }
-.login-art .brand-mark { width: 70px; height: 70px; border-radius: 20px; background: #249d87; }
+.login-art .brand-mark { width: 70px; height: 70px; border-radius: 20px; background: #f3b545; }
 .login-art .brand-mark svg { width: 70px; height: 70px; }
 .login-art .brand-link > span:last-child strong { color: #2f315b; font-size: 30px; line-height: 1; letter-spacing: -.04em; }
 .login-art .brand-link strong span { color: #249d87; }

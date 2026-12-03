@@ -8,6 +8,9 @@ const APP_SHELL = [
   OFFLINE_URL,
   `${BASE_PATH}/manifest.webmanifest`,
   `${BASE_PATH}/icon.svg`,
+  `${BASE_PATH}/icon-192.png`,
+  `${BASE_PATH}/icon-512.png`,
+  `${BASE_PATH}/icon-maskable-512.png`,
 ];
 
 function isAppPath(url) {
@@ -53,7 +56,7 @@ self.addEventListener("fetch", (event) => {
   }
 
   const isStaticNextAsset = url.pathname.startsWith(`${BASE_PATH}/_next/static/`);
-  const isPwaAsset = url.pathname === `${BASE_PATH}/manifest.webmanifest` || url.pathname === `${BASE_PATH}/icon.svg`;
+  const isPwaAsset = url.pathname === `${BASE_PATH}/manifest.webmanifest` || url.pathname === `${BASE_PATH}/icon.svg` || url.pathname === `${BASE_PATH}/icon-192.png` || url.pathname === `${BASE_PATH}/icon-512.png` || url.pathname === `${BASE_PATH}/icon-maskable-512.png`;
   if (!isStaticNextAsset && !isPwaAsset) return;
 
   event.respondWith(

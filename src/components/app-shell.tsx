@@ -78,7 +78,7 @@ export default function AppShell({ children, audience, title }: { children: Reac
   }
 
   if (loading || !allowed) {
-    return <main className="center-page"><section className="message-card loading-card"><div className="mini-spinner" /><p>{problem || "Memeriksa sesi belajar…"}</p>{problem && <button className="button secondary" onClick={() => window.location.reload()}>Coba lagi</button>}</section></main>;
+    return <main className="center-page"><section className="message-card loading-card"><Image src="/naranusa/icon-512.png" alt="" aria-hidden="true" width={72} height={72} className="loading-bird" /><div className="mini-spinner" /><p>{problem || "Memeriksa sesi belajar…"}</p>{problem && <button className="button secondary" onClick={() => window.location.reload()}>Coba lagi</button>}</section></main>;
   }
 
   const latihanHref = jenjang === 6 ? "/" : "/mapel/matematika";
