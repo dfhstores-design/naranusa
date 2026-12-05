@@ -1,14 +1,14 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useMemo, useState } from "react";
-import { ArrowRight, BadgeCheck, BookOpen, Check, Flag, Globe2, Heart, Star, X } from "lucide-react";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { ArrowLeft, ArrowRight, BadgeCheck, BookOpen, Check, Clock, Flag, Globe2, Heart, Star, X } from "lucide-react";
 import AppShell, { useSessionUser } from "@/components/app-shell";
 import NaraMascot from "@/components/nara-mascot";
 import { CharacterArt } from "@/components/character-art";
 import { SceneBanner } from "@/components/scene-banner";
 import { subjects, topics, sourcesByIds } from "@/content/curriculum";
-import { AnswerResult, gasAction, PublicQuestion, PublicTopic } from "@/lib/api";
+import { AnswerRecorded, gasAction, LatihanKumpulResult, PublicQuestion, PublicTopic } from "@/lib/api";
 import { getTopicsCached } from "@/lib/catalog-cache";
 import { readSessionToken } from "@/lib/session";
 import "@/components/student-alignment.css";
@@ -18,6 +18,12 @@ type QuestionListResponse = { ok: true; questions: PublicQuestion[]; sudahBenar:
 type QuizMode = "topic" | "misi" | "ujian" | "cepat";
 type Cluster = "erlangga" | "bebas";
 type JumlahSoal = 10 | 15 | 20;
+type TampilanHasil = "ringkasan" | "bahas";
+
+// Jawaban anak per soal. PG menyimpan indeks ASLI (bukan posisi tampil);
+// isian menyimpan teks apa adanya. Tidak ada field `correct` di sini —
+// benar/salah baru datang dari latihan.kumpul.
+type JawabanEntry = { choice?: number; answer?: string };
 
 // Soal isian ditandai dengan `type === 'isian'` dari server (tanpa choices).
 function isIsian(question: PublicQuestion): boolean {
@@ -34,6 +40,41 @@ function shuffled<T>(items: readonly T[]): T[] {
   return copy;
 }
 
+const HURUF_OPSI = ["A", "B", "C", "D"];
+
+function formatMmSs(totalDetik: number): string {
+  const detik = Math.max(0, totalDetik);
+  const menit = Math.floor(detik / 60);
+  const sisa = detik % 60;
+  return `${String(menit).padStart(2, "0")}:${String(sisa).padStart(2, "0")}`;
+}
+
+function formatDurasi(totalDetik: number | null | undefined): string {
+  if (totalDetik === null || totalDetik === undefined) return "—";
+  const detik = Math.max(0, Math.round(totalDetik));
+  if (detik < 60) return `${detik} dtk`;
+  const menit = Math.floor(detik / 60);
+  const sisa = detik % 60;
+  return `${menit} mnt ${sisa} dtk`;
+}
+
+// Tanda pemahaman per topik (§3.5 brief — aturan FIX, sama seperti K4).
+function tandaPemahaman(
+  akurasi: number,
+  rataTopik: number | null,
+  rataPaket: number | null,
+): string | null {
+  if (rataTopik === null || rataPaket === null) {
+    if (akurasi < 60) return "Perlu latihan lagi";
+    if (akurasi >= 80) return "Sudah lancar";
+    return null;
+  }
+  const lambat = rataTopik > rataPaket;
+  if (akurasi >= 80) return lambat ? "Lambat tapi benar" : "Sudah lancar";
+  if (akurasi < 60) return lambat ? "Perlu latihan lagi" : "Cepat tapi banyak salah";
+  return null;
+}
+
 export default function QuizScreen() {
   return <AppShell audience="student" title="Latihan soal"><QuizContent /></AppShell>;
 }
@@ -46,16 +87,15 @@ function QuizContent() {
   const [index, setIndex] = useState(0);
   const [choice, setChoice] = useState<number | null>(null);
   const [answerText, setAnswerText] = useState("");
-  const [result, setResult] = useState<AnswerResult | null>(null);
+  // Soal yang bisa diedit ulang (dibuka kembali lewat "Ubah jawaban").
+  const [editing, setEditing] = useState(false);
   const [busy, setBusy] = useState(true);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState("");
   const [marked, setMarked] = useState<Set<string>>(() => new Set());
   const [markBusy, setMarkBusy] = useState(false);
   const [toast, setToast] = useState("");
-  const [correctCount, setCorrectCount] = useState(0);
   const [choiceOrders, setChoiceOrders] = useState<Record<string, number[]>>({});
-  const [totalCount, setTotalCount] = useState(0);
   const [sourceTopic, setSourceTopic] = useState<PublicTopic | null>(null);
   const [sourceReady, setSourceReady] = useState(false);
   const [sourceChoice, setSourceChoice] = useState<Cluster | null>(null);
@@ -64,6 +104,18 @@ function QuizContent() {
   // Jumlah isian target vs aktual sesi (untuk catatan jujur di UI mode topik).
   const [isianTarget, setIsianTarget] = useState(0);
   const [isianAktual, setIsianAktual] = useState(0);
+
+  // State penilaian tertunda (feedback ditunda v13.6.0).
+  const [jawaban, setJawaban] = useState<Record<string, JawabanEntry>>({});
+  const [paketMulaiAt, setPaketMulaiAt] = useState<number | null>(null);
+  const [dilihatPada, setDilihatPada] = useState<Record<string, number>>({});
+  const [disimpanPada, setDisimpanPada] = useState<Record<string, number>>({});
+  const [elapsedDetik, setElapsedDetik] = useState(0);
+  const [hasilKumpul, setHasilKumpul] = useState<LatihanKumpulResult | null>(null);
+  const [busyKumpul, setBusyKumpul] = useState(false);
+  const [kumpulError, setKumpulError] = useState("");
+  const [bahasId, setBahasId] = useState<string | null>(null);
+  const [tampilanHasil, setTampilanHasil] = useState<TampilanHasil>("ringkasan");
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
@@ -171,12 +223,22 @@ function QuizContent() {
         setChoiceOrders(orders);
         setIsianTarget(targetIsian);
         setIsianAktual(adaIsian);
-        setTotalCount(merged.length);
         setQuestions(merged);
         setIndex(0);
         setChoice(null);
         setAnswerText("");
-        setResult(null);
+        setEditing(false);
+        // Reset seluruh state penilaian tertunda untuk sesi baru.
+        setJawaban({});
+        setDilihatPada({});
+        setDisimpanPada({});
+        setHasilKumpul(null);
+        setBahasId(null);
+        setTampilanHasil("ringkasan");
+        setBusyKumpul(false);
+        setKumpulError("");
+        setElapsedDetik(0);
+        setPaketMulaiAt(merged.length > 0 ? Date.now() : null);
         if (merged.length === 0) setError("Belum ada soal untuk latihan ini. Pilih sumber atau topik lain, ya.");
       })
       .catch((reason: unknown) => {
@@ -191,6 +253,15 @@ function QuizContent() {
     const timer = window.setTimeout(() => setToast(""), 2800);
     return () => window.clearTimeout(timer);
   }, [toast]);
+
+  // Timer count-up: jalan sampai kumpul (hasilKumpul) atau paket belum mulai.
+  useEffect(() => {
+    if (paketMulaiAt === null || hasilKumpul) return;
+    const tick = () => setElapsedDetik(Math.max(0, Math.round((Date.now() - paketMulaiAt) / 1000)));
+    tick();
+    const timer = window.setInterval(tick, 1000);
+    return () => window.clearInterval(timer);
+  }, [paketMulaiAt, hasilKumpul]);
 
   const current = questions[index];
   const topic = current
@@ -209,13 +280,58 @@ function QuizContent() {
   const nextTopic = topic ? sameSubjectTopics[sameSubjectTopics.findIndex((item) => item.id === topic.id) + 1] : undefined;
   const erlanggaCount = sourceTopic?.soalErlangga ?? 0;
   const freeCount = sourceTopic?.soalBebas ?? 0;
-  const canSubmit = currentIsIsian ? answerText.trim().length > 0 : choice !== null;
   // Catatan jujur: sesi lebih pendek dari pilihan karena pool total < jumlahSoal
   // (backfill pun tidak cukup). Hanya berlaku di mode topik.
   const sesiLebihPendek = mode === "topic" && questions.length > 0 && questions.length < jumlahSoal;
 
-  async function submitAnswer() {
-    if (!current || result || submitting) return;
+  const existingJawaban = current ? jawaban[current.id] : undefined;
+  // Soal dianggap "sudah disimpan" bila ia ada di state jawaban. Selama
+  // editing, input dibuka kembali walau sudah tersimpan.
+  const currentTersimpan = !!existingJawaban;
+  const inputTerkunci = currentTersimpan && !editing;
+  const canSubmit = currentIsIsian ? answerText.trim().length > 0 : choice !== null;
+  const terjawabCount = Object.keys(jawaban).length;
+
+  // Catat kapan soal pertama kali dilihat (jangan timpa bila sudah ada).
+  useEffect(() => {
+    if (!current) return;
+    const qid = current.id;
+    setDilihatPada((before) => (before[qid] !== undefined ? before : { ...before, [qid]: Date.now() }));
+  }, [current]);
+
+  // Saat soal aktif berubah, muat nilai yang sudah tersimpan (bila ada) ke
+  // input supaya anak melihat pilihannya lagi. Belum tersimpan = input kosong.
+  useEffect(() => {
+    if (!current) {
+      setChoice(null);
+      setAnswerText("");
+      setEditing(false);
+      return;
+    }
+    const existing = jawaban[current.id];
+    if (existing && !isIsian(current) && typeof existing.choice === "number") {
+      const order = choiceOrders[current.id] ?? [0, 1, 2, 3];
+      const posisi = order.indexOf(existing.choice);
+      setChoice(posisi >= 0 ? posisi : null);
+    } else {
+      setChoice(null);
+    }
+    setAnswerText(existing && isIsian(current) && typeof existing.answer === "string" ? existing.answer : "");
+    setEditing(false);
+    setError("");
+    // sengaja bergantung pada current.id & choiceOrders; state jawaban dibaca
+    // sekali saat soal dibuka (perubahan jawaban sendiri ditangani submit).
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [current?.id, choiceOrders]);
+
+  function keSoal(next: number) {
+    if (next < 0 || next >= questions.length) return;
+    setIndex(next);
+    setError("");
+  }
+
+  async function simpanJawaban() {
+    if (!current || submitting) return;
     const token = readSessionToken();
     if (!token) return;
     if (currentIsIsian) {
@@ -224,27 +340,47 @@ function QuizContent() {
     } else if (choice === null) {
       return;
     }
+    const qid = current.id;
     setSubmitting(true);
     setError("");
     try {
-      let answer: { ok: true } & AnswerResult;
       if (currentIsIsian) {
-        // Isian: kirim teks apa adanya; server menilai + mengirim expectedAnswer.
-        answer = await gasAction<{ ok: true } & AnswerResult>("answers.submit", { token, questionId: current.id, answer: answerText });
+        await gasAction<AnswerRecorded>("answers.submit", { token, questionId: qid, answer: answerText });
+        setJawaban((before) => ({ ...before, [qid]: { answer: answerText } }));
       } else {
         // PG: kirim indeks ASLI jawaban (server menilai berdasarkan answerIndex
         // di Sheet), bukan posisi tampil setelah jawaban diacak.
-        const order = choiceOrders[current.id] ?? [0, 1, 2, 3];
-        answer = await gasAction<{ ok: true } & AnswerResult>("answers.submit", { token, questionId: current.id, choice: order[choice as number] });
+        const order = choiceOrders[qid] ?? [0, 1, 2, 3];
+        const originalIndex = order[choice as number];
+        await gasAction<AnswerRecorded>("answers.submit", { token, questionId: qid, choice: originalIndex });
+        setJawaban((before) => ({ ...before, [qid]: { choice: originalIndex } }));
       }
-      setResult(answer);
-      // Skor: tiap soal muncul 1x, jadi benar = benar percobaan pertama.
-      if (answer.correct) setCorrectCount((count) => count + 1);
+      setDisimpanPada((before) => ({ ...before, [qid]: Date.now() }));
+      setEditing(false);
+      // Lanjut ke soal berikutnya bila ada; kalau sudah terakhir, tetap di sini.
+      if (index + 1 < questions.length) {
+        setIndex(index + 1);
+      }
     } catch (reason) {
-      setError(reason instanceof Error ? reason.message : "Jawaban belum terkirim. Coba lagi.");
+      setError(reason instanceof Error ? reason.message : "Jawaban belum tersimpan. Coba lagi.");
     } finally {
       setSubmitting(false);
     }
+  }
+
+  function ubahJawaban() {
+    if (!current) return;
+    const existing = jawaban[current.id];
+    if (existing && !isIsian(current) && typeof existing.choice === "number") {
+      const order = choiceOrders[current.id] ?? [0, 1, 2, 3];
+      const posisi = order.indexOf(existing.choice);
+      setChoice(posisi >= 0 ? posisi : null);
+    } else {
+      setChoice(null);
+    }
+    setAnswerText(existing && isIsian(current) && typeof existing.answer === "string" ? existing.answer : "");
+    setEditing(true);
+    setError("");
   }
 
   async function toggleDifficult() {
@@ -268,16 +404,88 @@ function QuizContent() {
     }
   }
 
-  function nextQuestion() {
-    setIndex((value) => value + 1);
-    setChoice(null);
-    setAnswerText("");
-    setResult(null);
-    setError("");
+  const kumpulkanJawaban = useCallback(async () => {
+    if (!questions.length || busyKumpul) return;
+    const token = readSessionToken();
+    if (!token) return;
+    const belum = questions.filter((item) => !jawaban[item.id]).length;
+    const pesan = belum > 0
+      ? `Masih ada ${belum} soal yang belum dijawab. Kumpulkan sekarang? Soal yang kosong dihitung salah.`
+      : "Kumpulkan jawabanmu sekarang?";
+    if (typeof window !== "undefined" && !window.confirm(pesan)) return;
+    setBusyKumpul(true);
+    setKumpulError("");
+    const questionIds = questions.map((item) => item.id);
+    const jawabanPayload: Record<string, number | string> = {};
+    const waktuPayload: Record<string, number> = {};
+    questions.forEach((item) => {
+      const entry = jawaban[item.id];
+      if (!entry) return;
+      if (isIsian(item)) {
+        if (typeof entry.answer === "string") jawabanPayload[item.id] = entry.answer;
+      } else if (typeof entry.choice === "number") {
+        jawabanPayload[item.id] = entry.choice;
+      }
+      const lihat = dilihatPada[item.id];
+      const simpan = disimpanPada[item.id];
+      if (lihat !== undefined && simpan !== undefined) {
+        waktuPayload[item.id] = Math.max(0, Math.round((simpan - lihat) / 1000));
+      }
+    });
+    const durasiDetik = paketMulaiAt !== null ? Math.max(0, Math.round((Date.now() - paketMulaiAt) / 1000)) : undefined;
+    try {
+      const result = await gasAction<LatihanKumpulResult>("latihan.kumpul", {
+        token,
+        questionIds,
+        jawaban: jawabanPayload,
+        ...(Object.keys(waktuPayload).length > 0 ? { waktu: waktuPayload } : {}),
+        ...(durasiDetik !== undefined ? { durasiDetik } : {}),
+      });
+      setHasilKumpul(result);
+      setIndex(questions.length);
+      setTampilanHasil("ringkasan");
+      setBahasId(null);
+    } catch (reason) {
+      setKumpulError(reason instanceof Error ? reason.message : "Belum bisa mengumpulkan jawaban. Coba lagi.");
+    } finally {
+      setBusyKumpul(false);
+    }
+  }, [questions, jawaban, dilihatPada, disimpanPada, paketMulaiAt, busyKumpul]);
+
+  function tutupSesi() {
+    if (typeof window !== "undefined" && !window.confirm("Keluar? Jawaban yang belum dikumpulkan akan hilang.")) return;
+    window.location.assign(topic ? `/mapel/${topic.subjectId}` : "/");
   }
 
+  const hasilItemMap = useMemo(() => {
+    const map = new Map<string, LatihanKumpulResult["hasil"][number]>();
+    hasilKumpul?.hasil.forEach((item) => map.set(item.id, item));
+    return map;
+  }, [hasilKumpul]);
+
+  const butuhPerhatian = useMemo(() => {
+    if (!hasilKumpul) return [];
+    // Soal salah yang dijawab paling lama, lalu yang paling cepat — maks 3.
+    const jawabSalah = hasilKumpul.hasil
+      .filter((item) => !item.benar && item.jawabanmu !== null && item.detik !== null);
+    const lambat = [...jawabSalah]
+      .sort((a, b) => (b.detik ?? 0) - (a.detik ?? 0))
+      .slice(0, 2);
+    const cepat = [...jawabSalah]
+      .sort((a, b) => (a.detik ?? 0) - (b.detik ?? 0))
+      .slice(0, 1);
+    const gabung: typeof jawabSalah = [];
+    for (const item of [...lambat, ...cepat]) {
+      if (!gabung.find((g) => g.id === item.id)) gabung.push(item);
+      if (gabung.length >= 3) break;
+    }
+    return gabung;
+  }, [hasilKumpul]);
+
+  const streakXp = hasilKumpul ? hasilKumpul.benar * 10 : 0;
+
   return <div className="student-alignment student-quiz">
-    <div className="content-toolbar"><Link href={topic ? `/mapel/${topic.subjectId}` : "/"} className="back-link"><X size={18} /> Tutup</Link><span className="pill-label">{label}</span></div>
+    <div className="content-toolbar">{hasilKumpul ? <Link href={topic ? `/mapel/${topic.subjectId}` : "/"} className="back-link"><X size={18} /> Tutup</Link> : <button type="button" className="back-link" onClick={tutupSesi}><X size={18} /> Tutup</button>}<span className="pill-label">{label}</span></div>
 
     {mode === "topic" && !sourceStarted && <section className="source-picker" aria-labelledby="source-picker-title">
       <h2 id="source-picker-title">Mulai Latihan</h2>
@@ -309,13 +517,14 @@ function QuizContent() {
     {mode !== "topic" && busy && <div className="message-card inline-loading"><div className="mini-spinner" /><p>Menyiapkan soal dari server…</p></div>}
     {mode === "topic" && sourceStarted && busy && <div className="message-card inline-loading"><div className="mini-spinner" /><p>Menyiapkan soal dari server…</p></div>}
     {!busy && error && questions.length === 0 && sourceStarted && <div className="message-card"><div className="mascot-disc"><NaraMascot small /></div><p>{error}</p>{mode === "topic" ? <button className="button secondary" onClick={() => { setError(""); setSourceStarted(false); }}>Pilih sumber lain</button> : <button className="button secondary" onClick={() => window.location.reload()}>Coba lagi</button>}</div>}
-    {!busy && current && subject && topic && <section className="quiz-card">
+
+    {!busy && !hasilKumpul && current && subject && topic && <section className="quiz-card">
       {sesiLebihPendek && <p className="notice" role="status">{`Kamu memilih ${jumlahSoal} soal, tapi topik ini baru punya ${questions.length} soal, jadi sesi ini ada ${questions.length} soal.`}</p>}
       {mode === "topic" && isianTarget > 0 && isianAktual < isianTarget && <p className="notice" role="status">{isianAktual === 0
         ? `Sesi ini tanpa soal isian karena topik ini belum punya soal isian.`
         : `Topik ini baru punya ${isianAktual} soal isian, jadi sesi ini ada ${isianAktual} soal isian.`}</p>}
-      <div className="quiz-topline"><div className="quiz-subject"><span className="subject-icon" style={{ color: subject.color, background: subject.tint }}>{subject.icon}</span><div><strong>{subject.name} • {topic.title}</strong></div></div><div className="quiz-topline-right"><span className="quiz-stars-chip"><Star size={15} fill="currentColor" />+10</span><span className="question-counter">{index + 1} / {questions.length}</span></div></div>
-      <div className="quiz-progress"><span style={{ width: `${((index + (result ? 1 : 0)) / questions.length) * 100}%`, background: subject.color }} /></div>
+      <div className="quiz-topline"><div className="quiz-subject"><span className="subject-icon" style={{ color: subject.color, background: subject.tint }}>{subject.icon}</span><div><strong>{subject.name} • {topic.title}</strong></div></div><div className="quiz-topline-right"><span className="question-timer"><Clock size={15} /><span className="timer-value">{formatMmSs(elapsedDetik)}</span></span><span className="question-counter">{index + 1} / {questions.length}</span><span className="question-counter">Terjawab {terjawabCount} / {questions.length}</span></div></div>
+      <div className="quiz-progress"><span style={{ width: `${(terjawabCount / questions.length) * 100}%`, background: subject.color }} /></div>
       <div className="quiz-difficult-row"><button className={`flag-button ${isMarked ? "marked" : ""}`} onClick={toggleDifficult} disabled={markBusy} aria-pressed={isMarked}><Flag size={18} fill={isMarked ? "currentColor" : "none"} />{isMarked ? "Soal ditandai sulit" : "Soal ini susah"}</button><span>Guru bisa melihat soal yang ditandai</span></div>
       <h2 className="question-text">{current.stem}</h2>
       {currentIsIsian
@@ -328,12 +537,12 @@ function QuizContent() {
               maxLength={200}
               placeholder="Tulis jawabanmu di sini"
               value={answerText}
-              disabled={!!result || submitting}
+              disabled={inputTerkunci || submitting}
               onChange={(event) => setAnswerText(event.target.value)}
               onKeyDown={(event) => {
                 if (event.key === "Enter") {
                   event.preventDefault();
-                  void submitAnswer();
+                  void simpanJawaban();
                 }
               }}
               autoComplete="off"
@@ -343,29 +552,129 @@ function QuizContent() {
             {displayOrder.map((originalIndex, optionIndex) => {
               const text = (current.choices ?? [])[originalIndex];
               const selected = choice === optionIndex;
-              const incorrectSelection = result && selected && !result.correct;
-              return <button className={`answer-choice no-bullet ${selected ? "selected" : ""} ${result && result.correct && selected ? "is-correct" : ""} ${incorrectSelection ? "is-wrong" : ""}`} key={`${current.id}-${originalIndex}`} role="radio" aria-checked={selected} disabled={!!result} onClick={() => setChoice(optionIndex)}>
-                <span>{text}</span>{result && result.correct && selected && <Check size={21} className="choice-check" />}{incorrectSelection && <X size={21} className="choice-check" />}
+              return <button className={`answer-choice no-bullet ${selected ? "selected" : ""}`} key={`${current.id}-${originalIndex}`} role="radio" aria-checked={selected} disabled={inputTerkunci || submitting} onClick={() => setChoice(optionIndex)}>
+                <span>{text}</span>{selected && <Check size={21} className="choice-check" />}
               </button>;
             })}
           </div>}
-      {error && questions.length > 0 && <p className="notice" role="status">{error}</p>}
-      {result && <div className={`answer-result ${result.correct ? "success" : "try-again"}`} role="status">
-        <span className="result-icon">{result.correct ? <Check size={21} /> : <Heart size={21} />}</span><div><strong>{result.correct ? "Hebat, jawabanmu benar!" : "Belum tepat, yuk belajar lagi."}</strong><p>{result.explanation}</p>{!result.correct && result.expectedAnswer !== undefined && <p className="answer-expected">Jawaban yang diharapkan: {result.expectedAnswer}</p>}<small>Rujukan: {current.sourceLocator || "materi belajar Kelas 4"}</small></div>
-        {result.correct && <span className="floating-star">⭐ +10</span>}
-      </div>}
+      {error && <p className="notice" role="status">{error}</p>}
       <div className="quiz-sources"><span><BookOpen size={16} /> Rujukan materi</span><div>{sourceLinks.map((source) => <a href={source.url} target="_blank" rel="noreferrer" key={source.id}>{source.title} ↗</a>)}</div></div>
-      <div className="quiz-controls">{!result ? <button className="button primary" disabled={!canSubmit || submitting} onClick={submitAnswer}>{submitting ? "Memeriksa…" : "Periksa dulu, baru lanjut"} <ArrowRight size={18} /></button> : <button className="button primary" onClick={nextQuestion}>{index + 1 === questions.length ? "Lihat hasil" : "Soal berikutnya"} <ArrowRight size={18} /></button>}</div>
-    </section>}
-    {!busy && !error && !current && questions.length > 0 && <section className="message-card finish-card"><SceneBanner className="compact" numbersDy={48}><CharacterArt character="nara" variant={{ type: "expression", name: "celebrating" }} size={124} alt="Nara merayakan usahamu" /><CharacterArt character="nusa" variant={{ type: "expression", name: "laughing" }} size={124} alt="Nusa ikut merayakan" /></SceneBanner><div className="finish-stars" aria-hidden="true"><span>★</span><span>★</span><span>★</span></div><p className="eyebrow">PETUALANGAN SELESAI</p><h2>Hebat, {user?.nama_tampilan?.trim() || user?.username}!{topic ? ` Topik ${topic.title} selesai!` : ""}</h2><p>Benar {correctCount} dari {totalCount} soal. Setiap latihan membuatmu makin paham.</p>
-      <div className="finish-stats">
-        <div className="stat-card"><span className="stat-icon teal"><BadgeCheck size={22} /></span><strong>Benar {correctCount} dari {totalCount}</strong><span>Jawaban benar</span></div>
-        <div className="stat-card"><span className="stat-icon amber"><Star size={22} fill="currentColor" /></span><strong>+{correctCount * 10} XP</strong><span>Bintang baru</span></div>
-        <div className="stat-card"><span className="stat-icon coral"><Flag size={22} /></span><strong>{marked.size} soal</strong><span>Ditandai susah</span></div>
+      <div className="quiz-controls">
+        <button className="button secondary" onClick={() => keSoal(index - 1)} disabled={index === 0}>Sebelumnya <ArrowLeft size={18} /></button>
+        {currentTersimpan && !editing
+          ? <button className="button secondary" onClick={ubahJawaban}>Ubah jawaban</button>
+          : <button className="button primary" disabled={!canSubmit || submitting} onClick={simpanJawaban}>{submitting ? "Menyimpan…" : "Simpan & lanjut"} <ArrowRight size={18} /></button>}
+        <button className="button secondary" onClick={() => keSoal(index + 1)} disabled={index + 1 >= questions.length}>Berikutnya <ArrowRight size={18} /></button>
       </div>
+      <div className="quiz-grid" role="navigation" aria-label="Nomor soal">
+        {questions.map((item, i) => {
+          const sudah = !!jawaban[item.id];
+          return <button key={item.id} type="button" className={`quiz-grid-cell${i === index ? " active" : ""}${sudah ? " answered" : ""}`} aria-current={i === index ? "true" : undefined} aria-label={`Soal ${i + 1}${sudah ? ", sudah dijawab" : ", belum dijawab"}`} onClick={() => keSoal(i)}>{i + 1}{sudah && <span className="grid-dot" aria-hidden="true" />}</button>;
+        })}
+      </div>
+      {kumpulError && <p className="notice" role="alert">{kumpulError}</p>}
+      <div className="quiz-controls">
+        <button className="button primary" onClick={() => { void kumpulkanJawaban(); }} disabled={busyKumpul}>{busyKumpul ? "Mengumpulkan…" : "Kumpulkan jawaban"} <ArrowRight size={18} /></button>
+      </div>
+    </section>}
+
+    {hasilKumpul && tampilanHasil === "ringkasan" && <section className="message-card finish-card"><SceneBanner className="compact" numbersDy={48}><CharacterArt character="nara" variant={{ type: "expression", name: "celebrating" }} size={124} alt="Nara merayakan usahamu" /><CharacterArt character="nusa" variant={{ type: "expression", name: "laughing" }} size={124} alt="Nusa ikut merayakan" /></SceneBanner><div className="finish-stars" aria-hidden="true"><span>★</span><span>★</span><span>★</span></div><p className="eyebrow">PETUALANGAN SELESAI</p>
+      <h2>Hebat, {user?.nama_tampilan?.trim() || user?.username}!{topic ? ` Topik ${topic.title} selesai!` : ""}</h2>
+      <p>Skor kamu {hasilKumpul.skor} — benar {hasilKumpul.benar} dari {hasilKumpul.total} soal. Setiap latihan membuatmu makin paham.</p>
+      <div className="finish-stats">
+        <div className="stat-card"><span className="stat-icon teal"><BadgeCheck size={22} /></span><strong>Benar {hasilKumpul.benar} dari {hasilKumpul.total}</strong><span>Skor {hasilKumpul.skor}</span></div>
+        <div className="stat-card"><span className="stat-icon amber"><Star size={22} fill="currentColor" /></span><strong>+{streakXp} XP</strong><span>Bintang baru</span></div>
+        <div className="stat-card"><span className="stat-icon coral"><Flag size={22} /></span><strong>{marked.size} soal</strong><span>Ditandai susah</span></div>
+        <div className="stat-card"><span className="stat-icon teal"><Clock size={22} /></span><strong>{formatDurasi(hasilKumpul.durasiDetik)}</strong><span>Total waktu</span></div>
+      </div>
+      <p className="finish-note">Rata-rata {hasilKumpul.rataDetikPerSoal !== null ? `${hasilKumpul.rataDetikPerSoal} dtk` : "—"} per soal.</p>
+      <div className="finish-breakdown">
+        <h3>Perbandingan jenis soal</h3>
+        <ul>
+          <li>Pilihan ganda: <strong>{hasilKumpul.perJenis.pg.benar}</strong> / {hasilKumpul.perJenis.pg.total}</li>
+          <li>Isian: <strong>{hasilKumpul.perJenis.isian.benar}</strong> / {hasilKumpul.perJenis.isian.total}</li>
+        </ul>
+      </div>
+      {hasilKumpul.perTopik.length > 0 && <div className="finish-breakdown">
+        <h3>Per topik</h3>
+        <ul>
+          {hasilKumpul.perTopik.map((item) => {
+            const akurasi = item.total > 0 ? (item.benar / item.total) * 100 : 0;
+            const tanda = tandaPemahaman(akurasi, item.rataDetikPerSoal, hasilKumpul.rataDetikPerSoal);
+            return <li key={item.topicId}><strong>{item.title}</strong> — {item.benar}/{item.total}{tanda ? ` · ${tanda}` : ""}{item.rataDetikPerSoal !== null ? ` · ${item.rataDetikPerSoal} dtk/soal` : ""}</li>;
+          })}
+        </ul>
+      </div>}
+      {butuhPerhatian.length > 0 && <div className="finish-breakdown">
+        <h3>Soal yang butuh perhatian</h3>
+        <ul>
+          {butuhPerhatian.map((item) => {
+            const q = questions.find((entry) => entry.id === item.id);
+            const nomor = questions.findIndex((entry) => entry.id === item.id) + 1;
+            return <li key={item.id}><strong>Soal {nomor}</strong> — {q ? q.stem.slice(0, 80) : item.id}{q && q.stem.length > 80 ? "…" : ""}</li>;
+          })}
+        </ul>
+      </div>}
       {marked.size > 0 && <div className="finish-quote"><CharacterArt character="nara" variant={{ type: "avatar" }} size={52} alt="Avatar Nara" /><p><strong>Soal yang kamu tandai akan dibahas guru di kelas.</strong><br />Hebat, kamu berani bilang soal mana yang susah!</p></div>}
-      <div className="finish-actions">{nextTopic ? <a className="button primary" href={`/naranusa/latihan/?topicId=${encodeURIComponent(nextTopic.id)}`}>Topik berikutnya <ArrowRight size={18} /></a> : topic ? <Link className="button primary" href={`/mapel/${topic.subjectId}`}>Topik berikutnya <ArrowRight size={18} /></Link> : null}<Link className="button secondary" href="/">Kembali ke Beranda <ArrowRight size={18} /></Link></div></section>}
+      <div className="finish-actions">
+        <button className="button primary" onClick={() => { setTampilanHasil("bahas"); setBahasId(null); }}>Bahas soal <ArrowRight size={18} /></button>
+        {nextTopic ? <a className="button primary" href={`/naranusa/latihan/?topicId=${encodeURIComponent(nextTopic.id)}`}>Topik berikutnya <ArrowRight size={18} /></a> : topic ? <Link className="button primary" href={`/mapel/${topic.subjectId}`}>Topik berikutnya <ArrowRight size={18} /></Link> : null}
+        <Link className="button secondary" href="/">Kembali ke Beranda <ArrowRight size={18} /></Link>
+      </div>
+    </section>}
+
+    {hasilKumpul && tampilanHasil === "bahas" && <section className="message-card finish-card">
+      <div className="content-toolbar"><button type="button" className="back-link" onClick={() => { setTampilanHasil("ringkasan"); setBahasId(null); }}><ArrowLeft size={18} /> Ringkasan</button></div>
+      <h2>Bahas soal</h2>
+      <p>Klik nomor soal untuk melihat jawabanmu, kunci, dan pembahasan.</p>
+      <div className="quiz-grid" role="navigation" aria-label="Nomor soal pembahasan">
+        {questions.map((item, i) => {
+          const hasil = hasilItemMap.get(item.id);
+          const status = !hasil || hasil.jawabanmu === null ? "belum" : hasil.benar ? "benar" : "salah";
+          return <button key={item.id} type="button" className={`quiz-grid-cell${bahasId === item.id ? " active" : ""} ${status}`} aria-label={`Soal ${i + 1}, ${status}`} onClick={() => setBahasId(item.id)}>{i + 1}{status === "benar" && <Check size={14} />}{status === "salah" && <X size={14} />}</button>;
+        })}
+      </div>
+      {(() => {
+        const target = bahasId ? questions.find((entry) => entry.id === bahasId) : null;
+        const hasil = bahasId ? hasilItemMap.get(bahasId) : null;
+        if (!target || !hasil) return <p className="finish-note">Pilih nomor soal di atas untuk mulai bahas.</p>;
+        const nomor = questions.findIndex((entry) => entry.id === target.id) + 1;
+        const isPg = !isIsian(target);
+        const order = choiceOrders[target.id] ?? [0, 1, 2, 3];
+        // kunci/jawabanmu dari server adalah HURUF indeks ASLI (A=0..D=3).
+        // Bandingkan lewat indeks asli, BUKAN huruf posisi tampil (acak).
+        const kunciIdx = hasil.kunci ? HURUF_OPSI.indexOf(hasil.kunci) : -1;
+        const jawabanIdx = hasil.jawabanmu ? HURUF_OPSI.indexOf(hasil.jawabanmu) : -1;
+        return <div className="bahas-detail">
+          <h3>Soal {nomor}</h3>
+          <p className="question-text">{target.stem}</p>
+          {isPg
+            ? <div className="answer-options" role="list">
+                {order.map((originalIndex) => {
+                  const text = (target.choices ?? [])[originalIndex];
+                  const isKunci = originalIndex === kunciIdx;
+                  const isPilihanku = originalIndex === jawabanIdx;
+                  return <div key={`${target.id}-${originalIndex}`} className={`answer-choice no-bullet${isKunci ? " is-correct" : ""}${isPilihanku && !isKunci ? " is-wrong" : ""}`}>
+                    <span>{text}</span>
+                    {isKunci && <span className="choice-tag">Kunci</span>}
+                    {isPilihanku && <span className="choice-tag">Jawabanmu</span>}
+                  </div>;
+                })}
+              </div>
+            : <div className="bahas-isian">
+                <p><strong>Jawabanmu:</strong> {hasil.jawabanmu ?? <em>belum dijawab</em>}</p>
+                <p><strong>Kunci:</strong> {hasil.kunci}</p>
+              </div>}
+          <p className="bahas-pembahasan"><strong>Pembahasan:</strong> {hasil.pembahasan || "Belum ada pembahasan."}</p>
+          {hasil.detik !== null && <p className="finish-note">Waktu di soal ini: {formatDurasi(hasil.detik)}</p>}
+          <p className="finish-note">Rujukan: {target.sourceLocator || "materi belajar Kelas 4"}</p>
+          <div className="quiz-sources"><span><BookOpen size={16} /> Rujukan materi</span><div>{sourcesByIds(target.sourceIds).map((source) => <a href={source.url} target="_blank" rel="noreferrer" key={source.id}>{source.title} ↗</a>)}</div></div>
+        </div>;
+      })()}
+      <div className="finish-actions"><button className="button secondary" onClick={() => { setTampilanHasil("ringkasan"); setBahasId(null); }}>Kembali ke ringkasan <ArrowRight size={18} /></button><Link className="button primary" href="/">Kembali ke Beranda <ArrowRight size={18} /></Link></div>
+    </section>}
+
+    {!busy && !error && !current && questions.length > 0 && !hasilKumpul && <div className="message-card"><div className="mascot-disc"><Heart size={28} /></div><p>Kumpulkan jawabanmu untuk melihat hasil, ya.</p><button className="button primary" onClick={() => { void kumpulkanJawaban(); }} disabled={busyKumpul}>{busyKumpul ? "Mengumpulkan…" : "Kumpulkan jawaban"} <ArrowRight size={18} /></button>{kumpulError && <p className="notice" role="alert">{kumpulError}</p>}</div>}
     {toast && <div className="toast" role="status">{toast}</div>}
   </div>;
 }
-
