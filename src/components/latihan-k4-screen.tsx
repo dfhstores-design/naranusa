@@ -1,20 +1,22 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import AppShell from "@/components/app-shell";
 import {
-  AnswerResult,
   gasAction,
   readGasStagingFromUrl,
+  type AnswerRecorded,
   type LatihanK4Topik,
   type LatihanK4Bab,
   type LatihanK4Mode,
   type LatihanK4Paket,
   type LatihanK4Question,
+  type LatihanKumpulK4Result,
 } from "@/lib/api";
 import { readSessionToken } from "@/lib/session";
 
-type Jawaban = { correct: boolean; topicId: string };
+type Jawaban = { choice?: number; answer?: string; topicId: string };
+type TampilanHasil = "ringkasan" | "bahas";
 
 type Phase =
   | { kind: "loading-topik" }
@@ -29,6 +31,59 @@ type PresetId = (typeof PRESET_IDS)[number];
 
 const JUMLAH_OPTIONS = [10, 15, 20] as const;
 type Jumlah = (typeof JUMLAH_OPTIONS)[number];
+
+const HURUF = ["A", "B", "C", "D"] as const;
+
+function hurufDariIndex(index: number): string {
+  return HURUF[index] ?? "?";
+}
+
+function formatTimer(ms: number): string {
+  const total = Math.max(0, Math.floor(ms / 1000));
+  const hh = Math.floor(total / 3600);
+  const mm = Math.floor((total % 3600) / 60);
+  const ss = total % 60;
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${pad(hh)}:${pad(mm)}:${pad(ss)}`;
+}
+
+function formatDurasi(detik: number | null): string {
+  if (detik === null || detik < 0) return "—";
+  if (detik < 60) return `${Math.round(detik)} dtk`;
+  const mnt = Math.floor(detik / 60);
+  const sisa = Math.round(detik % 60);
+  return `${mnt} mnt ${sisa} dtk`;
+}
+
+function formatRataDetik(nilai: number | null): string {
+  if (nilai === null) return "—";
+  return `${nilai.toFixed(1)} dtk/soal`;
+}
+
+// Tanda pemahaman per topik (§3.5) — aturan FIX.
+function tandaPemahaman(
+  akurasi: number,
+  rataTopik: number | null,
+  rataPaket: number | null,
+): string | null {
+  if (rataTopik === null || rataPaket === null) return null;
+  const lambat = rataTopik > rataPaket;
+  if (akurasi >= 80) {
+    if (lambat) return "Lambat tapi benar";
+    return "Sudah lancar";
+  }
+  if (akurasi < 60) {
+    if (lambat) return "Perlu latihan lagi";
+    return "Cepat tapi banyak salah";
+  }
+  return null;
+}
+
+function labelAkurasi(akurasi: number): string | null {
+  if (akurasi < 60) return "Perlu latihan lagi";
+  if (akurasi >= 80) return "Sudah lancar";
+  return null;
+}
 
 export default function LatihanK4Screen({ subjectId }: { subjectId: string }) {
   return (
@@ -53,10 +108,27 @@ function LatihanK4Content({ subjectId }: { subjectId: string }) {
   const [soalIndex, setSoalIndex] = useState(0);
   const [jawaban, setJawaban] = useState<Record<string, Jawaban>>({});
   const [pendingSubmit, setPendingSubmit] = useState(false);
-  const [feedback, setFeedback] = useState<AnswerResult | null>(null);
+  const [submitError, setSubmitError] = useState("");
   const [muatUlang, setMuatUlang] = useState(0);
   const [choiceDraft, setChoiceDraft] = useState<number | null>(null);
   const [isianDraft, setIsianDraft] = useState("");
+  // Soal yang sedang diubah (null = lihat mode normal / terkunci).
+  const [ubahId, setUbahId] = useState<string | null>(null);
+
+  // Waktu
+  const [paketMulaiAt, setPaketMulaiAt] = useState<number | null>(null);
+  const [dilihatPada, setDilihatPada] = useState<Record<string, number>>({});
+  const [disimpanPada, setDisimpanPada] = useState<Record<string, number>>({});
+  const [elapsedDetik, setElapsedDetik] = useState(0);
+
+  // Hasil kumpul
+  const [hasilKumpul, setHasilKumpul] = useState<LatihanKumpulK4Result | null>(null);
+  const [bahasId, setBahasId] = useState<string | null>(null);
+  const [tampilanHasil, setTampilanHasil] = useState<TampilanHasil>("ringkasan");
+  const [busyKumpul, setBusyKumpul] = useState(false);
+  const [kumpulError, setKumpulError] = useState("");
+
+  const soalRef = useRef<LatihanK4Question | null>(null);
 
   // Muat topik ketika subjectId berubah
   useEffect(() => {
@@ -78,7 +150,7 @@ function LatihanK4Content({ subjectId }: { subjectId: string }) {
         setTopik(data);
         // default: semua topik dicentang
         const init: Record<string, boolean> = {};
-        for (const bab of data.bab) for (const t of bab.topik) init[t.topicId] = true;
+        for (const bab of data.bab) for (const t2 of bab.topik) init[t2.topicId] = true;
         setCheckedTopics(init);
         setPhase({ kind: "picker" });
       })
@@ -91,6 +163,15 @@ function LatihanK4Content({ subjectId }: { subjectId: string }) {
       abort = true;
     };
   }, [subjectId, muatUlang]);
+
+  // Timer count-up selama fase player
+  useEffect(() => {
+    if (phase.kind !== "player" || paketMulaiAt === null) return;
+    const tick = () => setElapsedDetik(Math.max(0, Math.floor((Date.now() - paketMulaiAt) / 1000)));
+    tick();
+    const id = window.setInterval(tick, 1000);
+    return () => window.clearInterval(id);
+  }, [phase.kind, paketMulaiAt]);
 
   const presetModes = useMemo<LatihanK4Mode[]>(() => {
     if (!topik) return [];
@@ -108,6 +189,23 @@ function LatihanK4Content({ subjectId }: { subjectId: string }) {
 
   const toggleTopic = (id: string) =>
     setCheckedTopics((prev) => ({ ...prev, [id]: !prev[id] }));
+
+  const resetPaketState = useCallback(() => {
+    setSoalIndex(0);
+    setJawaban({});
+    setChoiceDraft(null);
+    setIsianDraft("");
+    setUbahId(null);
+    setSubmitError("");
+    setDilihatPada({});
+    setDisimpanPada({});
+    setHasilKumpul(null);
+    setBahasId(null);
+    setTampilanHasil("ringkasan");
+    setBusyKumpul(false);
+    setKumpulError("");
+    setElapsedDetik(0);
+  }, []);
 
   const startPaket = useCallback(async () => {
     if (!topik) return;
@@ -144,70 +242,170 @@ function LatihanK4Content({ subjectId }: { subjectId: string }) {
         mode: modeVal,
       });
       setPaket(data);
-      setSoalIndex(0);
-      setJawaban({});
-      setFeedback(null);
-      setChoiceDraft(null);
-      setIsianDraft("");
+      resetPaketState();
+      setPaketMulaiAt(Date.now());
       setPhase({ kind: "player" });
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : "Gagal memuat paket";
       setPhase({ kind: "error", message: msg });
     }
-  }, [topik, mode, checkedTopics, presetModes, token, subjectId, jumlah]);
+  }, [topik, mode, checkedTopics, presetModes, token, subjectId, jumlah, resetPaketState]);
 
   const soal: LatihanK4Question | null =
     paket && paket.questions.length > 0
       ? paket.questions[Math.min(soalIndex, paket.questions.length - 1)]
       : null;
 
-  const submitSatuSoal = useCallback(
+  soalRef.current = soal;
+
+  // Catat dilihatPada saat soal pertama kali tampil
+  useEffect(() => {
+    if (phase.kind !== "player" || !soal) return;
+    setDilihatPada((prev) => {
+      if (prev[soal.id] !== undefined) return prev;
+      return { ...prev, [soal.id]: Date.now() };
+    });
+  }, [phase.kind, soal]);
+
+  const jumlahDijawab = useMemo(
+    () => (paket ? paket.questions.filter((q) => jawaban[q.id] !== undefined).length : 0),
+    [paket, jawaban],
+  );
+
+  const simpanJawaban = useCallback(
     async (q: LatihanK4Question) => {
-      if (pendingSubmit || feedback) return;
-      setPendingSubmit(true);
-      if (q.type === "multiple-choice" && (choiceDraft === null || choiceDraft < 0)) {
-        throw new Error("Pilih salah satu opsi dulu.");
+      if (pendingSubmit) return;
+      const val = q.type === "multiple-choice"
+        ? choiceDraft !== null && choiceDraft >= 0
+          ? choiceDraft
+          : null
+        : isianDraft.trim().length > 0
+          ? isianDraft
+          : null;
+      if (val === null) {
+        setSubmitError("Pilih jawaban atau isi teks dulu.");
+        return;
       }
+      setPendingSubmit(true);
+      setSubmitError("");
       try {
-        const resp =
+        const payload =
           q.type === "multiple-choice"
-            ? await gasAction<{ ok: true } & AnswerResult>("answers.submit", {
-                token,
-                questionId: q.id,
-                choice: choiceDraft ?? -1,
-              })
-            : await gasAction<{ ok: true } & AnswerResult>("answers.submit", {
-                token,
-                questionId: q.id,
-                answer: isianDraft,
-              });
-        setFeedback(resp);
+            ? { token, questionId: q.id, choice: choiceDraft as number }
+            : { token, questionId: q.id, answer: isianDraft };
+        const resp = await gasAction<AnswerRecorded>("answers.submit", payload);
+        if (!resp.ok || !resp.recorded) {
+          throw new Error("Jawaban belum tercatat. Coba lagi.");
+        }
+        const now = Date.now();
         setJawaban((prev) => ({
           ...prev,
-          [q.id]: { correct: !!resp.correct, topicId: q.topicId },
+          [q.id]:
+            q.type === "multiple-choice"
+              ? { choice: choiceDraft as number, topicId: q.topicId }
+              : { answer: isianDraft, topicId: q.topicId },
         }));
+        setDisimpanPada((prev) => ({ ...prev, [q.id]: now }));
+        setUbahId(null);
       } catch (err: unknown) {
         const msg = err instanceof Error ? err.message : "Gagal mengirim jawaban";
-        setPhase({ kind: "error", message: msg });
+        setSubmitError(msg);
       } finally {
         setPendingSubmit(false);
       }
     },
-    [pendingSubmit, feedback, token, choiceDraft, isianDraft]
+    [pendingSubmit, token, choiceDraft, isianDraft],
   );
 
-  const lanjut = useCallback(() => {
-    if (!paket) return;
-    const next = soalIndex + 1;
-    if (next >= paket.questions.length) {
-      setPhase({ kind: "hasil" });
-      return;
+  const bukaUbah = useCallback(
+    (q: LatihanK4Question) => {
+      const j = jawaban[q.id];
+      if (!j) return;
+      setChoiceDraft(j.choice ?? null);
+      setIsianDraft(j.answer ?? "");
+      setUbahId(q.id);
+      setSubmitError("");
+    },
+    [jawaban],
+  );
+
+  const pindahSoal = useCallback(
+    (idx: number) => {
+      if (!paket) return;
+      const clamped = Math.max(0, Math.min(idx, paket.questions.length - 1));
+      setSoalIndex(clamped);
+      setUbahId(null);
+      setSubmitError("");
+      const nextQ = paket.questions[clamped];
+      const existing = nextQ ? jawaban[nextQ.id] : undefined;
+      setChoiceDraft(existing?.choice ?? null);
+      setIsianDraft(existing?.answer ?? "");
+    },
+    [paket, jawaban],
+  );
+
+  const kumpulkan = useCallback(async () => {
+    if (!paket || busyKumpul) return;
+    const total = paket.questions.length;
+    const belum = total - jumlahDijawab;
+    const pesan = belum > 0
+      ? `Masih ada ${belum} soal belum dijawab, akan dihitung salah. Kumpulkan?`
+      : "Kumpulkan sekarang? Jawaban tidak bisa diubah lagi.";
+    if (!window.confirm(pesan)) return;
+
+    const questionIds = paket.questions.map((q) => q.id);
+    const jawabanKirim: Record<string, number | string> = {};
+    const waktu: Record<string, number> = {};
+    for (const q of paket.questions) {
+      const j = jawaban[q.id];
+      if (!j) continue;
+      if (q.type === "multiple-choice") {
+        if (j.choice !== undefined) jawabanKirim[q.id] = j.choice;
+      } else {
+        if (j.answer !== undefined) jawabanKirim[q.id] = j.answer;
+      }
+      const d = dilihatPada[q.id];
+      const s = disimpanPada[q.id];
+      if (s !== undefined && d !== undefined) {
+        waktu[q.id] = Math.max(0, Math.round((s - d) / 1000));
+      }
     }
-    setSoalIndex(next);
-    setFeedback(null);
-    setChoiceDraft(null);
-    setIsianDraft("");
-  }, [paket, soalIndex]);
+    const durasiDetik = paketMulaiAt !== null
+      ? Math.max(0, Math.round((Date.now() - paketMulaiAt) / 1000))
+      : 0;
+
+    setBusyKumpul(true);
+    setKumpulError("");
+    try {
+      const resp = await gasAction<LatihanKumpulK4Result>("latihan.kumpulK4", {
+        token,
+        subjectId,
+        questionIds,
+        jawaban: jawabanKirim,
+        waktu,
+        durasiDetik,
+        mode: paket.mode,
+        topicIds: paket.topicIds,
+      });
+      setHasilKumpul(resp);
+      setTampilanHasil("ringkasan");
+      setBahasId(null);
+      setPhase({ kind: "hasil" });
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : "Belum terkirim, coba lagi.";
+      setKumpulError(msg);
+    } finally {
+      setBusyKumpul(false);
+    }
+  }, [paket, busyKumpul, jumlahDijawab, jawaban, dilihatPada, disimpanPada, paketMulaiAt, token, subjectId]);
+
+  const keluar = useCallback(() => {
+    if (!window.confirm("Keluar? Jawaban yang belum dikumpulkan akan hilang.")) return;
+    setPaket(null);
+    setPaketMulaiAt(null);
+    resetPaketState();
+    setPhase({ kind: "picker" });
+  }, [resetPaketState]);
 
   const ulangDenganKonfigurasiSama = useCallback(() => {
     // Panggil getPaketK4 lagi dengan konfigurasi picker yang sama.
@@ -359,18 +557,35 @@ function LatihanK4Content({ subjectId }: { subjectId: string }) {
   }
 
   if (phase.kind === "player" && paket && soal) {
-    const sudahDijawab = feedback !== null;
+    const total = paket.questions.length;
+    const sudahDisimpan = jawaban[soal.id] !== undefined;
+    const sedangUbah = ubahId === soal.id;
+    const terkunci = sudahDisimpan && !sedangUbah;
+    const draftChoice = sedangUbah || !sudahDisimpan ? choiceDraft : (jawaban[soal.id]?.choice ?? null);
+    const draftIsian = sedangUbah || !sudahDisimpan ? isianDraft : (jawaban[soal.id]?.answer ?? "");
     return (
       <main className="mx-auto max-w-3xl p-6">
-        <header className="mb-3 flex items-center justify-between">
-          <h1 className="text-lg font-semibold">
-            Soal {soalIndex + 1} / {paket.questions.length}
-          </h1>
-          <span className="text-xs text-slate-500">
-            {paket.kurang
-              ? `Soal kurang: minta ${paket.jumlahDiminta}, dapat ${paket.jumlahDiberi}`
-              : `Paket OK · ${paket.jumlahDiberi} soal`}
-          </span>
+        <header className="mb-3 flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h1 className="text-lg font-semibold">
+              Soal {soalIndex + 1} / {total}
+            </h1>
+            <p className="text-xs text-slate-500">
+              Terjawab {jumlahDijawab} / {total}
+            </p>
+          </div>
+          <div className="flex items-center gap-3">
+            <span className="font-mono text-sm text-slate-700" aria-live="polite">
+              {formatTimer(elapsedDetik * 1000)}
+            </span>
+            <button
+              type="button"
+              onClick={keluar}
+              className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-700"
+            >
+              Keluar
+            </button>
+          </div>
         </header>
 
         <article className="rounded-xl border border-slate-200 bg-white p-4">
@@ -382,7 +597,7 @@ function LatihanK4Content({ subjectId }: { subjectId: string }) {
                 <li key={i}>
                   <label
                     className={`flex cursor-pointer items-start gap-2 rounded-md border px-3 py-2 text-sm ${
-                      choiceDraft === i
+                      draftChoice === i
                         ? "border-emerald-600 bg-emerald-50"
                         : "border-slate-200"
                     }`}
@@ -391,8 +606,8 @@ function LatihanK4Content({ subjectId }: { subjectId: string }) {
                       type="radio"
                       name={`pilihan-${soal.id}`}
                       className="mt-0.5"
-                      checked={choiceDraft === i}
-                      disabled={sudahDijawab}
+                      checked={draftChoice === i}
+                      disabled={terkunci || pendingSubmit}
                       onChange={() => setChoiceDraft(i)}
                     />
                     <span>{c}</span>
@@ -406,8 +621,8 @@ function LatihanK4Content({ subjectId }: { subjectId: string }) {
             <div className="mt-3">
               <input
                 type="text"
-                value={isianDraft}
-                disabled={sudahDijawab}
+                value={draftIsian}
+                disabled={terkunci || pendingSubmit}
                 onChange={(e) => setIsianDraft(e.target.value)}
                 placeholder="Tulis jawabanmu"
                 className="w-full rounded-md border border-slate-300 px-3 py-2 text-sm"
@@ -415,132 +630,353 @@ function LatihanK4Content({ subjectId }: { subjectId: string }) {
             </div>
           )}
 
-          {!sudahDijawab && (
-            <div className="mt-3">
+          {submitError && (
+            <p className="mt-3 rounded-md border border-rose-300 bg-rose-50 px-3 py-2 text-xs text-rose-800">
+              {submitError}
+            </p>
+          )}
+
+          <div className="mt-3 flex flex-wrap gap-2">
+            {terkunci ? (
+              <button
+                type="button"
+                onClick={() => bukaUbah(soal)}
+                className="rounded-lg border border-emerald-600 bg-white px-4 py-2 text-sm font-medium text-emerald-700"
+              >
+                Ubah jawaban
+              </button>
+            ) : (
               <button
                 type="button"
                 disabled={pendingSubmit}
-                onClick={() => void submitSatuSoal(soal)}
+                onClick={() => void simpanJawaban(soal)}
                 className="rounded-lg bg-emerald-600 px-4 py-2 text-sm font-medium text-white hover:bg-emerald-700 disabled:opacity-60"
               >
-                {pendingSubmit ? "Mengirim…" : "Jawab"}
+                {pendingSubmit ? "Menyimpan…" : sedangUbah ? "Simpan perubahan" : "Simpan jawaban"}
               </button>
-            </div>
-          )}
-
-          {feedback && (
-            <div
-              className={`mt-3 rounded-md border p-3 text-sm ${
-                feedback.correct
-                  ? "border-emerald-300 bg-emerald-50 text-emerald-900"
-                  : "border-rose-300 bg-rose-50 text-rose-900"
-              }`}
-            >
-              <p className="font-semibold">
-                {feedback.correct ? "Benar" : "Salah"}
-              </p>
-              {!feedback.correct && feedback.expectedAnswer !== undefined && (
-                <p className="mt-1">
-                  Jawaban yang diharapkan:{" "}
-                  <span className="font-mono">{feedback.expectedAnswer}</span>
-                </p>
-              )}
-              {feedback.explanation && (
-                <p className="mt-1 whitespace-pre-line">{feedback.explanation}</p>
-              )}
-            </div>
-          )}
+            )}
+          </div>
         </article>
 
-        <div className="mt-3 flex justify-end">
+        <div className="mt-3 flex items-center justify-between">
           <button
             type="button"
-            disabled={!sudahDijawab}
-            onClick={lanjut}
-            className="rounded-lg bg-slate-900 px-4 py-2 text-sm font-medium text-white disabled:opacity-60"
+            disabled={soalIndex <= 0}
+            onClick={() => pindahSoal(soalIndex - 1)}
+            className="rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-medium text-slate-700 disabled:opacity-50"
           >
-            {soalIndex + 1 >= paket.questions.length ? "Lihat hasil" : "Lanjut"}
+            Sebelumnya
+          </button>
+          <button
+            type="button"
+            disabled={soalIndex >= total - 1}
+            onClick={() => pindahSoal(soalIndex + 1)}
+            className="rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-medium text-slate-700 disabled:opacity-50"
+          >
+            Berikutnya
           </button>
         </div>
+
+        <section className="mt-4 rounded-xl border border-slate-200 bg-white p-4">
+          <h2 className="mb-2 text-xs font-semibold uppercase tracking-wide text-slate-500">
+            Nomor soal
+          </h2>
+          <div className="grid grid-cols-6 gap-2 sm:grid-cols-10">
+            {paket.questions.map((q, i) => {
+              const dijawab = jawaban[q.id] !== undefined;
+              const aktif = i === soalIndex;
+              const cls = [
+                "h-9 w-full rounded-md border text-xs font-medium",
+                aktif ? "border-slate-900 bg-slate-900 text-white" : "border-slate-300 bg-white text-slate-700",
+                !aktif && dijawab ? "border-emerald-500 bg-emerald-50 text-emerald-800" : "",
+              ].join(" ");
+              return (
+                <button
+                  key={q.id}
+                  type="button"
+                  onClick={() => pindahSoal(i)}
+                  className={cls}
+                  aria-label={`Soal ${i + 1}${dijawab ? " (sudah dijawab)" : " (belum dijawab)"}`}
+                  aria-current={aktif ? "true" : undefined}
+                  data-dijawab={dijawab ? "dijawab" : "belum"}
+                >
+                  {i + 1}
+                </button>
+              );
+            })}
+          </div>
+          {kumpulError && (
+            <p className="mt-3 rounded-md border border-rose-300 bg-rose-50 px-3 py-2 text-xs text-rose-800">
+              Belum terkirim, coba lagi. ({kumpulError})
+            </p>
+          )}
+          <button
+            type="button"
+            disabled={busyKumpul}
+            onClick={() => void kumpulkan()}
+            className="mt-3 w-full rounded-lg bg-slate-900 px-4 py-2 text-sm font-medium text-white disabled:opacity-60"
+          >
+            {busyKumpul ? "Mengumpulkan…" : "Kumpulkan jawaban"}
+          </button>
+        </section>
       </main>
     );
   }
 
-  if (phase.kind === "hasil" && paket) {
-    const total = paket.questions.length;
-    const benar = paket.questions.filter((q) => jawaban[q.id]?.correct).length;
-
-    // Breakdown per topicId, dihitung dari jawaban tersimpan
+  if (phase.kind === "hasil" && paket && hasilKumpul) {
     const judulTopik = new Map<string, string>();
     if (topik) {
       for (const b of topik.bab) {
         for (const t of b.topik) judulTopik.set(t.topicId, t.title);
       }
     }
-    const perTopic = new Map<string, { benar: number; total: number }>();
-    for (const q of paket.questions) {
-      const cur = perTopic.get(q.topicId) ?? { benar: 0, total: 0 };
-      cur.total += 1;
-      if (jawaban[q.id]?.correct) cur.benar += 1;
-      perTopic.set(q.topicId, cur);
+
+    const soalById = new Map(paket.questions.map((q) => [q.id, q]));
+    const urutanHasil = paket.questions
+      .map((q) => hasilKumpul.hasil.find((h) => h.id === q.id))
+      .filter((h): h is LatihanKumpulK4Result["hasil"][number] => !!h);
+
+    const perhatian = (() => {
+      const jawabSalah = urutanHasil
+        .map((h, idx) => ({ h, nomor: paket.questions.findIndex((q) => q.id === h.id) + 1, idx }))
+        .filter((x) => !x.h.benar && x.h.jawabanmu !== null && x.h.detik !== null);
+      const lambat = [...jawabSalah]
+        .sort((a, b) => (b.h.detik ?? 0) - (a.h.detik ?? 0))
+        .slice(0, 2);
+      const cepat = [...jawabSalah]
+        .sort((a, b) => (a.h.detik ?? 0) - (b.h.detik ?? 0))
+        .slice(0, 1);
+      const gabung: typeof jawabSalah = [];
+      for (const item of [...lambat, ...cepat]) {
+        if (!gabung.find((g) => g.h.id === item.h.id)) gabung.push(item);
+        if (gabung.length >= 3) break;
+      }
+      return gabung;
+    })();
+
+    const pg = hasilKumpul.perJenis.pg;
+    const isian = hasilKumpul.perJenis.isian;
+    const akurasiIsian = isian.total > 0 ? (isian.benar / isian.total) * 100 : null;
+    const akurasiPg = pg.total > 0 ? (pg.benar / pg.total) * 100 : null;
+    const catatanIsian = akurasiIsian !== null && akurasiPg !== null && akurasiPg - akurasiIsian >= 20;
+
+    if (tampilanHasil === "bahas") {
+      const detailId = bahasId ?? urutanHasil[0]?.id ?? null;
+      const detail = detailId ? urutanHasil.find((h) => h.id === detailId) ?? null : null;
+      const detailQ = detailId ? soalById.get(detailId) ?? null : null;
+      const detailNomor = detailId ? paket.questions.findIndex((q) => q.id === detailId) + 1 : 0;
+      const idxDetail = urutanHasil.findIndex((h) => h.id === detailId);
+      return (
+        <main className="mx-auto max-w-3xl p-6">
+          <h1 className="text-xl font-semibold">Bahas soal</h1>
+          <p className="mt-1 text-sm text-slate-600">
+            Skor: <span className="font-semibold text-slate-900">{hasilKumpul.benar}</span> / {hasilKumpul.total}
+            {" · "}
+            {hasilKumpul.skor.toFixed(1)}%
+          </p>
+
+          <section className="mt-4 rounded-xl border border-slate-200 bg-white p-4">
+            <h2 className="mb-2 text-xs font-semibold uppercase tracking-wide text-slate-500">Daftar soal</h2>
+            <div className="grid grid-cols-6 gap-2 sm:grid-cols-10">
+              {urutanHasil.map((h) => {
+                const nomor = paket.questions.findIndex((q) => q.id === h.id) + 1;
+                const aktif = h.id === detailId;
+                return (
+                  <button
+                    key={h.id}
+                    type="button"
+                    onClick={() => setBahasId(h.id)}
+                    className={`flex h-12 w-full flex-col items-center justify-center rounded-md border text-xs ${
+                      aktif ? "border-slate-900 bg-slate-900 text-white" : "border-slate-300 bg-white text-slate-700"
+                    }`}
+                    aria-label={`Soal ${nomor}, ${h.benar ? "benar" : "salah"}`}
+                  >
+                    <span className="font-semibold">
+                      {nomor} {h.benar ? "✓" : "✗"}
+                    </span>
+                    <span className="text-[10px] opacity-80">{h.detik !== null ? `${h.detik} dtk` : "—"}</span>
+                  </button>
+                );
+              })}
+            </div>
+          </section>
+
+          {detail && detailQ && (
+            <section className="mt-4 rounded-xl border border-slate-200 bg-white p-4">
+              <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">
+                Soal {detailNomor} · {detail.benar ? "Benar" : "Belum tepat"}
+                {detail.detik !== null ? ` · ${detail.detik} dtk` : ""}
+              </p>
+              <p className="mt-2 whitespace-pre-line text-sm text-slate-900">{detailQ.stem}</p>
+
+              {detailQ.type === "multiple-choice" && detailQ.choices && (
+                <ul className="mt-3 space-y-1">
+                  {detailQ.choices.map((c, i) => {
+                    const huruf = hurufDariIndex(i);
+                    const isKunci = detail.kunci === huruf;
+                    const isJawabanmu = detail.jawabanmu === huruf;
+                    return (
+                      <li
+                        key={i}
+                        className={`rounded-md border px-3 py-2 text-sm ${
+                          isKunci ? "border-emerald-500 bg-emerald-50" : isJawabanmu ? "border-rose-400 bg-rose-50" : "border-slate-200"
+                        }`}
+                      >
+                        <span className="mr-2 font-mono text-xs text-slate-500">{huruf}</span>
+                        <span>{c}</span>
+                        {isKunci && <span className="ml-2 rounded bg-emerald-600 px-1.5 py-0.5 text-[10px] font-semibold text-white">Kunci</span>}
+                        {isJawabanmu && <span className="ml-2 rounded bg-rose-600 px-1.5 py-0.5 text-[10px] font-semibold text-white">Jawabanmu</span>}
+                      </li>
+                    );
+                  })}
+                </ul>
+              )}
+
+              {detailQ.type === "isian" && (
+                <div className="mt-3 space-y-2 text-sm">
+                  <p>
+                    Jawabanmu:{" "}
+                    <span className={detail.jawabanmu === null ? "text-slate-500" : "font-medium text-slate-900"}>
+                      {detail.jawabanmu ?? "belum dijawab"}
+                    </span>
+                  </p>
+                  <p>
+                    Kunci: <span className="font-medium text-emerald-800">{detail.kunci}</span>
+                  </p>
+                </div>
+              )}
+
+              {detail.pembahasan && (
+                <div className="mt-3 rounded-md bg-slate-50 px-3 py-2 text-sm text-slate-800">
+                  <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">Pembahasan</p>
+                  <p className="mt-1 whitespace-pre-line">{detail.pembahasan}</p>
+                </div>
+              )}
+
+              <div className="mt-3 flex items-center justify-between gap-2">
+                <button
+                  type="button"
+                  disabled={idxDetail <= 0}
+                  onClick={() => setBahasId(urutanHasil[idxDetail - 1]?.id ?? null)}
+                  className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm text-slate-700 disabled:opacity-50"
+                >
+                  Soal sebelumnya
+                </button>
+                <button
+                  type="button"
+                  disabled={idxDetail >= urutanHasil.length - 1}
+                  onClick={() => setBahasId(urutanHasil[idxDetail + 1]?.id ?? null)}
+                  className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm text-slate-700 disabled:opacity-50"
+                >
+                  Soal sesudahnya
+                </button>
+              </div>
+              <button
+                type="button"
+                onClick={() => setTampilanHasil("ringkasan")}
+                className="mt-3 w-full rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm font-medium text-slate-700"
+              >
+                Kembali ke daftar soal
+              </button>
+            </section>
+          )}
+
+          <div className="mt-4 flex justify-end gap-2">
+            <button
+              type="button"
+              onClick={() => { setPaket(null); setPaketMulaiAt(null); setPhase({ kind: "picker" }); }}
+              className="rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-medium text-slate-700"
+            >
+              Pilih latihan lain
+            </button>
+            <button
+              type="button"
+              onClick={ulangDenganKonfigurasiSama}
+              className="rounded-lg bg-emerald-600 px-4 py-2 text-sm font-medium text-white hover:bg-emerald-700"
+            >
+              Latihan lagi
+            </button>
+          </div>
+        </main>
+      );
     }
 
     return (
       <main className="mx-auto max-w-3xl p-6">
         <h1 className="text-xl font-semibold">Hasil latihan</h1>
         <p className="mt-1 text-sm text-slate-600">
-          Skor: <span className="font-semibold text-slate-900">{benar}</span> / {total}
+          Skor: <span className="font-semibold text-slate-900">{hasilKumpul.benar}</span> / {hasilKumpul.total}
+          {" · "}
+          {hasilKumpul.skor.toFixed(1)}%
         </p>
 
         <section className="mt-4 rounded-xl border border-slate-200 bg-white p-4">
-          <h2 className="mb-2 text-sm font-semibold text-slate-900">Per topik</h2>
-          <ul className="space-y-1 text-sm">
-            {Array.from(perTopic.entries()).map(([topicId, s]) => (
-              <li
-                key={topicId}
-                className="flex items-center justify-between rounded-md bg-slate-50 px-3 py-2"
-              >
-                <span className="text-xs text-slate-700">{judulTopik.get(topicId) ?? topicId}</span>
-                <span className="text-slate-700">
-                  {s.benar} / {s.total}
-                </span>
-              </li>
-            ))}
+          <h2 className="mb-2 text-sm font-semibold text-slate-900">Ringkasan waktu</h2>
+          <ul className="space-y-1 text-sm text-slate-700">
+            <li>Durasi paket: <span className="font-medium">{formatDurasi(hasilKumpul.durasiDetik)}</span></li>
+            <li>Rata-rata: <span className="font-medium">{formatRataDetik(hasilKumpul.rataDetikPerSoal)}</span></li>
           </ul>
         </section>
 
         <section className="mt-4 rounded-xl border border-slate-200 bg-white p-4">
-          <h2 className="mb-2 text-sm font-semibold text-slate-900">Bahas</h2>
-          <ol className="space-y-2 text-sm">
-            {paket.questions.map((q, i) => {
-              const j = jawaban[q.id];
+          <h2 className="mb-2 text-sm font-semibold text-slate-900">Per topik</h2>
+          <ul className="space-y-2 text-sm">
+            {hasilKumpul.perTopik.map((pt) => {
+              const akurasi = pt.total > 0 ? (pt.benar / pt.total) * 100 : 0;
+              const tanda = tandaPemahaman(akurasi, pt.rataDetikPerSoal, hasilKumpul.rataDetikPerSoal) ?? labelAkurasi(akurasi);
               return (
-                <li key={q.id} className="rounded-md bg-slate-50 px-3 py-2">
-                  <p className="text-slate-800">
-                    <span className="font-semibold">{i + 1}.</span> {q.stem}
-                  </p>
-                  <p className="mt-1 text-xs">
-                    Status:{" "}
-                    <span
-                      className={
-                        j?.correct ? "text-emerald-700" : "text-rose-700"
-                      }
-                    >
-                      {j ? (j.correct ? "benar" : "salah") : "belum dijawab"}
-                    </span>
-                    {" · "}
-                    Topik: <span className="font-mono">{q.topicId}</span>
-                  </p>
+                <li key={pt.topicId} className="rounded-md bg-slate-50 px-3 py-2">
+                  <div className="flex items-center justify-between">
+                    <span className="text-xs text-slate-700">{pt.title || judulTopik.get(pt.topicId) || pt.topicId}</span>
+                    <span className="text-slate-700">{pt.benar} / {pt.total} · {akurasi.toFixed(0)}%</span>
+                  </div>
+                  <div className="mt-1 flex items-center justify-between text-xs text-slate-500">
+                    <span>{formatRataDetik(pt.rataDetikPerSoal)}</span>
+                    {tanda && <span className="rounded bg-white px-2 py-0.5 font-medium text-slate-700">{tanda}</span>}
+                  </div>
                 </li>
               );
             })}
-          </ol>
+          </ul>
         </section>
 
-        <div className="mt-4 flex justify-end gap-2">
+        <section className="mt-4 rounded-xl border border-slate-200 bg-white p-4">
+          <h2 className="mb-2 text-sm font-semibold text-slate-900">Jenis soal</h2>
+          <ul className="space-y-1 text-sm text-slate-700">
+            <li>Pilihan ganda: <span className="font-medium">{pg.benar} / {pg.total}</span></li>
+            <li>Isian: <span className="font-medium">{isian.benar} / {isian.total}</span></li>
+          </ul>
+          {catatanIsian && (
+            <p className="mt-2 rounded-md bg-amber-50 px-3 py-2 text-xs text-amber-900">
+              Isianmu masih perlu latihan — isian mengukur pemahaman, bukan hafalan.
+            </p>
+          )}
+        </section>
+
+        {perhatian.length > 0 && (
+          <section className="mt-4 rounded-xl border border-slate-200 bg-white p-4">
+            <h2 className="mb-2 text-sm font-semibold text-slate-900">Paling butuh perhatian</h2>
+            <ul className="space-y-1 text-sm text-slate-700">
+              {perhatian.map(({ h, nomor }) => (
+                <li key={h.id}>
+                  Soal {nomor} — dijawab {h.detik ?? 0} detik, belum tepat
+                </li>
+              ))}
+            </ul>
+          </section>
+        )}
+
+        <div className="mt-4 flex flex-wrap justify-end gap-2">
           <button
             type="button"
-            onClick={() => setPhase({ kind: "picker" })}
+            onClick={() => { setBahasId(urutanHasil[0]?.id ?? null); setTampilanHasil("bahas"); }}
+            className="rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-medium text-slate-700"
+          >
+            Bahas soal
+          </button>
+          <button
+            type="button"
+            onClick={() => { setPaket(null); setPaketMulaiAt(null); setPhase({ kind: "picker" }); }}
             className="rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-medium text-slate-700"
           >
             Pilih latihan lain
