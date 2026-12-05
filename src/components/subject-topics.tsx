@@ -59,6 +59,7 @@ function TopicContent({ subjectId }: { subjectId: string }) {
       <span className="subject-icon large">{subject.icon}</span><div><p className="eyebrow">MATA PELAJARAN</p><h2>{subject.name}</h2><p>{busy ? "Memuat…" : `${items.length} topik • ${totalSoal} soal`}</p></div>
     </section>
     {error && <div className="notice" role="status">{error} <button className="text-button" onClick={() => window.location.reload()}>Coba lagi</button></div>}
+    <p style={{ marginTop: 14 }}><Link href={`/latihan?jenjang=4&mapel=${encodeURIComponent(subjectId)}`} className="text-link">Latihan multi-bab &amp; UTS/UAS <ArrowRight size={15} /></Link></p>
     {progressReady && !busy && items.length > 0 && <div className="topic-filters" role="group" aria-label="Saring topik">
       <button type="button" aria-pressed={filter === "all"} onClick={() => setFilter("all")}>Semua <span>{items.length}</span></button>
       <button type="button" aria-pressed={filter === "not-tried"} onClick={() => setFilter("not-tried")}>Belum selesai <span>{items.length - attemptedCount}</span></button>
