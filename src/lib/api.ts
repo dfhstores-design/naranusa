@@ -70,12 +70,9 @@ export type PublicQuestion = {
 export type ProgressRow = {
   username: string; topicId: string; percobaan: number; benar: number; terakhir_pada: string;
 };
-export type AnswerResult = {
-  correct: boolean; explanation: string;
-  // Hanya ada untuk soal isian, dan hanya sesudah dinilai server.
-  expectedAnswer?: string;
-  progress: { topicId: string; percobaan: number; benar: number };
-};
+// Feedback ditunda (v13.6.0): answers.submit hanya mengonfirmasi pencatatan.
+// Tidak ada lagi correct/explanation/expectedAnswer/progress di respons.
+export type AnswerRecorded = { ok: true; recorded: true };
 
 export type TkaStimulus = { id: string; jenis: string; isi: string };
 export type TkaQuestion = {
@@ -87,7 +84,7 @@ export type TkaPackage = {
   durasiMenit: number; totalSoal: number;
   stimuli: TkaStimulus[]; questions: TkaQuestion[];
 };
-export type TkaHasilItem = { id: string; benar: boolean; kunci: string; pembahasan: string };
+export type TkaHasilItem = { id: string; benar: boolean; kunci: string; pembahasan: string; detik?: number | null };
 export type TkaSubmitResult = {
   ok: true; skor: number; benar: number; total: number; terlambat: boolean;
   skorPerIndikator: Record<string, { benar: number; total: number }>;
@@ -117,7 +114,7 @@ export type LatihanPaket = {
   mode: string; bab: string[]; jumlahDiminta: number; jumlahDiberi: number; kurang: boolean;
   isianCapBestEffort?: boolean;
 };
-export type LatihanPerBab = { bab: string; benar: number; total: number };
+export type LatihanPerBab = { bab: string; benar: number; total: number; rataDetikPerSoal?: number | null };
 // Latihan v2 Kelas 4 (getTopikK4 / getPaketK4 / answers.submit).
 export type LatihanK4TopikItem = { topicId: string; title: string; jumlahPg: number; jumlahIsian: number };
 export type LatihanK4Bab = { bab: string; chapter: string; topik: LatihanK4TopikItem[]; jumlahPg: number; jumlahIsian: number };
@@ -126,7 +123,58 @@ export type LatihanK4Topik = { ok: true; subjectId: string; bab: LatihanK4Bab[];
 export type LatihanK4Question = { id: string; subjectId: string; topicId: string; stem: string; sourceIds: string[]; sourceLocator: string; cp_ref: string; atp_goal_id: string; difficulty: string; version: number; type: "multiple-choice" | "isian"; choices?: string[] };
 export type LatihanK4Paket = { ok: true; subjectId: string; topicIds: string[]; mode: string; jumlahDiminta: number; jumlahDiberi: number; jumlahIsianDiminta: number; jumlahIsianDiberi: number; kurang: boolean; questions: LatihanK4Question[] };
 
-export type LatihanCekHasil = TkaSubmitResult & { perBab: LatihanPerBab[] };
+// Hasil kumpul (feedback ditunda). Dipakai K4 (latihan.kumpulK4) dan
+// QuizScreen (latihan.kumpul). Satu-satunya sumber benar/salah setelah kumpul.
+export type LatihanKumpulHasilItem = {
+  id: string;
+  topicId: string;
+  benar: boolean;
+  kunci: string;
+  pembahasan: string;
+  jawabanmu: string | null;
+  detik: number | null;
+};
+export type LatihanKumpulPerTopik = {
+  topicId: string;
+  title: string;
+  benar: number;
+  total: number;
+  rataDetikPerSoal: number | null;
+};
+export type LatihanKumpulPerJenis = {
+  pg: { benar: number; total: number };
+  isian: { benar: number; total: number };
+};
+export type LatihanKumpulK4Result = {
+  ok: true;
+  skor: number;
+  benar: number;
+  total: number;
+  durasiDetik: number | null;
+  rataDetikPerSoal: number | null;
+  perTopik: LatihanKumpulPerTopik[];
+  perJenis: LatihanKumpulPerJenis;
+  hasil: LatihanKumpulHasilItem[];
+  mode: string;
+  topicIds: string[];
+};
+export type LatihanKumpulResult = {
+  ok: true;
+  skor: number;
+  benar: number;
+  total: number;
+  durasiDetik: number | null;
+  rataDetikPerSoal: number | null;
+  perTopik: LatihanKumpulPerTopik[];
+  perJenis: LatihanKumpulPerJenis;
+  hasil: LatihanKumpulHasilItem[];
+};
+
+export type LatihanCekHasil = TkaSubmitResult & {
+  perBab: LatihanPerBab[];
+  durasiDetik?: number | null;
+  rataDetikPerSoal?: number | null;
+};
 
 export async function gasAction<T extends ApiEnvelope>(
   action: string,
