@@ -66,6 +66,21 @@ function labelDariBab(bab: string[]): string {
   return `${bab[0]} +${bab.length - 1} bab lain`;
 }
 
+// Timer count-up selama mengerjakan (feedback ditunda, D-3).
+function formatTimer(detik: number): string {
+  const mm = Math.floor(detik / 60);
+  const ss = detik % 60;
+  return `${String(mm).padStart(2, "0")}:${String(ss).padStart(2, "0")}`;
+}
+
+function formatDurasi(detik: number | null | undefined): string {
+  if (detik === null || detik === undefined || detik < 0) return "—";
+  if (detik < 60) return `${Math.round(detik)} dtk`;
+  const mnt = Math.floor(detik / 60);
+  const sisa = Math.round(detik % 60);
+  return `${mnt} mnt ${sisa} dtk`;
+}
+
 export default function LatihanScreen({ mapel = "mtk" }: { mapel?: "mtk" | "bi" }) {
   return <AppShell audience="student" title="Latihan biasa"><LatihanContent mapel={mapel} /></AppShell>;
 }
@@ -86,6 +101,14 @@ function LatihanContent({ mapel }: { mapel: "mtk" | "bi" }) {
   const [busyKirim, setBusyKirim] = useState(false);
   const [error, setError] = useState("");
   const [networkError, setNetworkError] = useState(false);
+
+  // Waktu (feedback ditunda): mulai paket + stempel per soal.
+  // dilihatPada = saat soal pertama kali tampil; disimpanPada = saat jawaban
+  // terakhir diubah (jawaban K6 hanya tersimpan lokal sampai kumpul).
+  const [mulaiAt, setMulaiAt] = useState<number | null>(null);
+  const [dilihatPada, setDilihatPada] = useState<Record<string, number>>({});
+  const [disimpanPada, setDisimpanPada] = useState<Record<string, number>>({});
+  const [elapsedDetik, setElapsedDetik] = useState(0);
 
   // Langkah pemilihan (fase pilih).
   const [langkah, setLangkah] = useState<LangkahPilih>("mode");
@@ -112,6 +135,24 @@ function LatihanContent({ mapel }: { mapel: "mtk" | "bi" }) {
   const jumlahDijawab = paket
     ? paket.questions.reduce((acc, q) => acc + (jawabanSudah(q, jawaban) ? 1 : 0), 0)
     : 0;
+
+  // Timer count-up selama fase mengerjakan.
+  useEffect(() => {
+    if (fase !== "mengerjakan" || mulaiAt === null) return;
+    const tick = () => setElapsedDetik(Math.max(0, Math.floor((Date.now() - mulaiAt) / 1000)));
+    tick();
+    const id = window.setInterval(tick, 1000);
+    return () => window.clearInterval(id);
+  }, [fase, mulaiAt]);
+
+  // Catat dilihatPada saat soal aktif pertama kali tampil.
+  useEffect(() => {
+    if (fase !== "mengerjakan" || !pertanyaanAktif) return;
+    setDilihatPada((prev) => {
+      if (prev[pertanyaanAktif.id] !== undefined) return prev;
+      return { ...prev, [pertanyaanAktif.id]: Date.now() };
+    });
+  }, [fase, pertanyaanAktif]);
 
   // Daftar buku + bab tersedia (kosong bila topik belum termuat).
   const daftarBuku = useMemo(() => topik?.buku ?? [], [topik]);
@@ -189,6 +230,10 @@ function LatihanContent({ mapel }: { mapel: "mtk" | "bi" }) {
       setTampilanHasil("ringkasan");
       setBahasId(null);
       setKonfigurasi(konfig);
+      setMulaiAt(Date.now());
+      setDilihatPada({});
+      setDisimpanPada({});
+      setElapsedDetik(0);
       setFase("mengerjakan");
     } catch (reason) {
       if (reason instanceof ApiError && reason.code === "NETWORK") {
@@ -220,12 +265,27 @@ function LatihanContent({ mapel }: { mapel: "mtk" | "bi" }) {
     setError("");
     setNetworkError(false);
     try {
+      // Waktu per soal = terakhir diubah minus pertama tampil (durasi, detik).
+      const waktu: Record<string, number> = {};
+      for (const q of paket.questions) {
+        if (!jawabanSudah(q, jawaban)) continue;
+        const d = dilihatPada[q.id];
+        const s = disimpanPada[q.id];
+        if (d !== undefined && s !== undefined) {
+          waktu[q.id] = Math.max(0, Math.round((s - d) / 1000));
+        }
+      }
+      const durasiDetik = mulaiAt !== null
+        ? Math.max(0, Math.round((Date.now() - mulaiAt) / 1000))
+        : 0;
       const response = await gasAction<LatihanCekHasil>("latihan.submit", {
         token,
         attemptId: paket.attemptId,
         // LatihanQuestion = TkaQuestion + bab/subbab; bangunPayloadJawaban
         // hanya membaca id/tipe_soal/opsi — teruskan sebagai TkaQuestion[].
         jawaban: bangunPayloadJawaban({ questions: paket.questions as TkaQuestion[] } as TkaPackage, jawaban),
+        waktu,
+        durasiDetik,
       });
       setHasil(response);
       setTampilanHasil("ringkasan");
@@ -243,8 +303,13 @@ function LatihanContent({ mapel }: { mapel: "mtk" | "bi" }) {
     }
   }
 
+  function catatDisimpan(qId: string) {
+    setDisimpanPada((prev) => ({ ...prev, [qId]: Date.now() }));
+  }
+
   function pilihPg(qId: string, index: number) {
     setJawaban((prev) => ({ ...prev, [qId]: index }));
+    catatDisimpan(qId);
   }
 
   function toggleMcma(qId: string, index: number) {
@@ -255,6 +320,7 @@ function LatihanContent({ mapel }: { mapel: "mtk" | "bi" }) {
         : [...current, index].sort((a, b) => a - b);
       return { ...prev, [qId]: next };
     });
+    catatDisimpan(qId);
   }
 
   function setKategori(qId: string, baris: number, nilai: string) {
@@ -264,10 +330,12 @@ function LatihanContent({ mapel }: { mapel: "mtk" | "bi" }) {
       current[baris] = nilai;
       return { ...prev, [qId]: current };
     });
+    catatDisimpan(qId);
   }
 
   function setIsian(qId: string, teks: string) {
     setJawaban((prev) => ({ ...prev, [qId]: teks }));
+    catatDisimpan(qId);
   }
 
   function kembaliKePilih() {
@@ -280,6 +348,10 @@ function LatihanContent({ mapel }: { mapel: "mtk" | "bi" }) {
     setError("");
     setNetworkError(false);
     setKonfigurasi(null);
+    setMulaiAt(null);
+    setDilihatPada({});
+    setDisimpanPada({});
+    setElapsedDetik(0);
     setLangkah("mode");
     setModePilih("perbab");
     setPresetAktif(null);
@@ -590,7 +662,7 @@ function LatihanContent({ mapel }: { mapel: "mtk" | "bi" }) {
       </div>
 
       <div className="tka-header">
-        <div className="question-counter">Soal {aktif + 1} / {totalSoal} · Terjawab {jumlahDijawab}</div>
+        <div className="question-counter">Soal {aktif + 1} / {totalSoal} · Terjawab {jumlahDijawab} · {formatTimer(elapsedDetik)}</div>
       </div>
       <div className="quiz-progress"><span style={{ width: `${progres}%` }} /></div>
 
@@ -668,6 +740,7 @@ function LatihanContent({ mapel }: { mapel: "mtk" | "bi" }) {
             <span className={`latihan-bahas-badge${h.benar ? " benar" : " salah"}`}>
               {h.benar ? "✓ Jawabanmu benar" : "✗ Jawabanmu salah"}
             </span>
+            {(h.detik !== null && h.detik !== undefined) && <span className="latihan-bahas-badge"> · {h.detik} dtk</span>}
           </p>
           <BahasDetail q={q} h={h} jawaban={jawaban[q.id]} stimulus={q.stimulus_id ? stimuliById.get(q.stimulus_id) || "" : ""} mapel={mapel} />
           <div className="tka-nav-row">
@@ -717,6 +790,7 @@ function LatihanContent({ mapel }: { mapel: "mtk" | "bi" }) {
               >
                 <span>{idx + 1}</span>
                 <span className="latihan-bahas-tanda" aria-hidden="true">{benar ? "✓" : "✗"}</span>
+                {(h?.detik !== null && h?.detik !== undefined) && <span className="latihan-bahas-tanda" aria-hidden="true">{h?.detik} dtk</span>}
               </button>;
             })}
           </div>
@@ -743,6 +817,9 @@ function LatihanContent({ mapel }: { mapel: "mtk" | "bi" }) {
         <p className="eyebrow">LATIHAN SELESAI</p>
         <div className="tka-skor">{Math.round(hasil.skor * 10) / 10}</div>
         <p className="tka-skor-sub">Benar {hasil.benar} dari {hasil.total} soal</p>
+        {(hasil.durasiDetik !== null && hasil.durasiDetik !== undefined) && (
+          <p className="tka-skor-sub">Durasi {formatDurasi(hasil.durasiDetik)}{(hasil.rataDetikPerSoal !== null && hasil.rataDetikPerSoal !== undefined) ? ` · rata-rata ${hasil.rataDetikPerSoal.toFixed(1)} dtk/soal` : ""}</p>
+        )}
         {hasil.benar === hasil.total && <p className="tka-empty">Semua benar — hebat, {displayName}!</p>}
         {paket.kurang && <div className="notice" role="status">
           Soal yang ada hanya {paket.jumlahDiberi} dari {paket.jumlahDiminta} yang diminta — semuanya sudah dikasih.
@@ -752,7 +829,7 @@ function LatihanContent({ mapel }: { mapel: "mtk" | "bi" }) {
           <ul className="latihan-topik-list" style={{ listStyle: "none", padding: 0, margin: 0 }}>
             {hasil.perBab.map((baris) => <li key={baris.bab} className="latihan-topik-btn" style={{ cursor: "default" }}>
               <span>{baris.bab}</span>
-              <span className="latihan-topik-jumlah">{baris.benar}/{baris.total}</span>
+              <span className="latihan-topik-jumlah">{baris.benar}/{baris.total}{(baris.rataDetikPerSoal !== null && baris.rataDetikPerSoal !== undefined) ? ` · ${baris.rataDetikPerSoal.toFixed(1)} dtk/soal` : ""}</span>
             </li>)}
           </ul>
         </div>}
