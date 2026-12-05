@@ -118,6 +118,14 @@ export type LatihanPaket = {
   isianCapBestEffort?: boolean;
 };
 export type LatihanPerBab = { bab: string; benar: number; total: number };
+// Latihan v2 Kelas 4 (getTopikK4 / getPaketK4 / answers.submit).
+export type LatihanK4TopikItem = { topicId: string; title: string; jumlahPg: number; jumlahIsian: number };
+export type LatihanK4Bab = { bab: string; chapter: string; topik: LatihanK4TopikItem[]; jumlahPg: number; jumlahIsian: number };
+export type LatihanK4Mode = { id: string; label: string; topicIds: string[]; jumlahPg: number; jumlahIsian: number };
+export type LatihanK4Topik = { ok: true; subjectId: string; bab: LatihanK4Bab[]; mode: LatihanK4Mode[] };
+export type LatihanK4Question = { id: string; subjectId: string; topicId: string; stem: string; sourceIds: string[]; sourceLocator: string; cp_ref: string; atp_goal_id: string; difficulty: string; version: number; type: "multiple-choice" | "isian"; choices?: string[] };
+export type LatihanK4Paket = { ok: true; subjectId: string; topicIds: string[]; mode: string; jumlahDiminta: number; jumlahDiberi: number; jumlahIsianDiminta: number; jumlahIsianDiberi: number; kurang: boolean; questions: LatihanK4Question[] };
+
 export type LatihanCekHasil = TkaSubmitResult & { perBab: LatihanPerBab[] };
 
 export async function gasAction<T extends ApiEnvelope>(
