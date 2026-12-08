@@ -39,6 +39,10 @@ function ProfileContent() {
   const [character, setCharacter] = useState<StudentCharacterName>(user?.karakter || "nara");
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState("");
+  const [nameInput, setNameInput] = useState(user?.nama_tampilan?.trim() || "");
+  const [savingName, setSavingName] = useState(false);
+  const [nameMessage, setNameMessage] = useState("");
+  const [nameOk, setNameOk] = useState(false);
   const [jenjangSekarang, setJenjangSekarang] = useState(4);
   const [pickerOpen, setPickerOpen] = useState(false);
 
@@ -59,6 +63,11 @@ function ProfileContent() {
   useEffect(() => {
     if (user?.karakter) setCharacter(user.karakter);
   }, [user?.karakter]);
+
+  useEffect(() => {
+    // Sinkronkan isian nama bila nilai sesi berubah (mis. setelah simpan).
+    setNameInput(user?.nama_tampilan?.trim() || "");
+  }, [user?.nama_tampilan]);
 
   const correct = rows.reduce((sum, row) => sum + row.benar, 0);
   const answered = rows.reduce((sum, row) => sum + row.percobaan, 0);
@@ -88,6 +97,7 @@ function ProfileContent() {
     updateSessionUser?.({ karakter: next });
     try {
       await gasAction<CharacterResponse>("me.setKarakter", { token, karakter: next });
+      setMessage("Karakter tersimpan.");
     } catch (reason) {
       setCharacter(previous);
       updateSessionUser?.({ karakter: previous });
@@ -97,7 +107,43 @@ function ProfileContent() {
     }
   }
 
+  async function saveName() {
+    if (savingName) return;
+    const trimmed = nameInput.trim();
+    if (!trimmed) {
+      setNameOk(false);
+      setNameMessage("Nama tampilan tidak boleh kosong.");
+      return;
+    }
+    if (trimmed.length > 24) {
+      setNameOk(false);
+      setNameMessage("Nama tampilan maksimal 24 karakter.");
+      return;
+    }
+    const token = readSessionToken();
+    if (!token) {
+      setNameOk(false);
+      setNameMessage("Sesi belajar tidak ditemukan. Masuk kembali, ya.");
+      return;
+    }
+    setSavingName(true);
+    setNameMessage("");
+    try {
+      await gasAction<CharacterResponse>("me.setNamaTampilan", { token, nama_tampilan: trimmed });
+      updateSessionUser?.({ nama_tampilan: trimmed });
+      setNameOk(true);
+      setNameMessage("Nama tersimpan.");
+    } catch (reason) {
+      setNameOk(false);
+      setNameMessage(reason instanceof Error ? reason.message : "Nama belum tersimpan. Coba lagi.");
+    } finally {
+      setSavingName(false);
+    }
+  }
+
   const displayName = user?.nama_tampilan?.trim() || user?.username || "Murid";
+  const trimmedName = nameInput.trim();
+  const nameChanged = trimmedName !== (user?.nama_tampilan?.trim() || "");
   const characterName = characters.find((item) => item.id === character)?.name || "Nara";
   const starScale = Math.max(1, ...subjectStars.map((subject) => subject.stars));
   const subjectIcons: Record<string, typeof Calculator> = {
@@ -127,6 +173,31 @@ function ProfileContent() {
           <div><BadgeCheck size={18} /><strong>{busy ? "…" : answered}</strong><span>Soal selesai</span></div>
         </div>
       </div>
+    </section>
+
+    <section className="profile-section" aria-labelledby="name-title">
+      <div className="profile-section-heading"><h2 id="name-title">Nama tampilan</h2></div>
+      <div style={{ display: "flex", gap: 10 }}>
+        <input
+          type="text"
+          value={nameInput}
+          maxLength={24}
+          placeholder="Nama yang tampil di profilmu"
+          aria-label="Nama tampilan"
+          disabled={savingName}
+          onChange={(event) => { setNameInput(event.target.value); if (nameMessage) setNameMessage(""); }}
+          style={{ flex: 1, minWidth: 0 }}
+        />
+        <button
+          type="button"
+          className="button primary"
+          onClick={() => void saveName()}
+          disabled={savingName || !nameChanged}
+        >
+          {savingName ? "Menyimpan…" : "Simpan"}
+        </button>
+      </div>
+      {nameMessage && <p className="notice profile-message" role={nameOk ? "status" : "alert"}>{nameMessage}</p>}
     </section>
 
     <section className="profile-section" aria-labelledby="choose-character-title">
