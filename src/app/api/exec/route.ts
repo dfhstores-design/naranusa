@@ -1,6 +1,16 @@
 import { NextResponse } from 'next/server';
 import { authHandlers, type AuthAction } from '@/lib/server/handlers/auth';
+import { latihanHandlers, type LatihanAction } from '@/lib/server/handlers/latihan';
+import { latihanK6Handlers, type LatihanK6Action } from '@/lib/server/handlers/latihan-k6';
 import { err, type ApiEnvelope } from '@/lib/server/errors';
+
+type Action = AuthAction | LatihanAction | LatihanK6Action;
+
+const handlers: Record<string, (b: Record<string, unknown>) => Promise<ApiEnvelope>> = {
+  ...authHandlers,
+  ...latihanHandlers,
+  ...latihanK6Handlers,
+};
 
 export const runtime = 'nodejs';
 
@@ -13,7 +23,7 @@ export async function POST(req: Request): Promise<Response> {
   }
 
   const action = typeof body?.action === 'string' ? body.action : '';
-  const handler = (authHandlers as Record<string, (b: Record<string, unknown>) => Promise<ApiEnvelope>>)[action as AuthAction];
+  const handler = handlers[action as Action];
   if (!handler) {
     return NextResponse.json(err('BAD_REQUEST', 'action tidak dikenal.'));
   }
