@@ -1,4 +1,4 @@
-# API Fase 1 — Auth & Me (Slice 1)
+# API Fase 1 — Auth, Latihan & Latihan Inti (Slice 1–3)
 
 Dokumentasi slice 1 (diperbaiki dari handler asli — versi sebelumnya terpotong
 saat ekstraksi). Semua endpoint dijangkau via satu route:
@@ -149,3 +149,53 @@ Catatan: menulis attempt (jawaban, skor, selesai) + `riwayat_jawaban` per soal (
 ## Skema tambahan slice 2
 
 `supabase/migrations/0003_kelas6_fase1.sql`: `bank_soal_kelas6`, `daftar_isi_kelas6`, `latihan_mode_kelas6`, `stimulus_kelas6`, `percobaan` (attempt store, dipakai bersama latihan K6 dan TKA nanti — jangan buat tabel attempt kedua).
+
+## Latihan inti (Slice 3)
+
+Lima aksi latihan biasa Kelas 4 (jalur belajar utama). `answers.submit` adalah
+SATU-SATUNYA penulis `progres` — handler latihan slice 2 tidak menulis progres.
+
+### `subjects.list`
+
+Request: `{ "action": "subjects.list", "token": string }`
+
+Response sukses: `{ "ok": true, "subjects": [{ "id": string, "name": string, "shortName": string, "icon": string, "color": string, "tint": string, "description": string, "soalTersedia": number, "soalBebas": number, "soalErlangga": number }] }`
+
+Catatan: semua peran boleh. Hitungan hanya dari soal dengan `learner_availability = 'available'` dan `review_status` bukan `'rejected'`; cluster kosong/NULL dihitung sebagai `bebas`. Selalu 9 mapel, urutan tetap.
+
+### `topics.list`
+
+Request: `{ "action": "topics.list", "token": string, "subjectId": string }`
+
+Response sukses: `{ "ok": true, "topics": [{ "id": string, "subjectId": string, "title": string, "chapter": string, "objective": string, "soalTersedia": number, "soalBebas": number, "soalErlangga": number }] }`
+
+Catatan: semua peran boleh. `subjectId` harus salah satu dari 9 subject K4, selain itu `VALIDATION` "subjectId tidak valid.". Hitungan soal sama seperti `subjects.list`, per topik.
+
+### `questions.forTopic`
+
+Request: `{ "action": "questions.forTopic", "token": string, "topicId": string, "cluster"?: "erlangga" | "bebas" }`
+
+Response sukses: `{ "ok": true, "questions": [{ "id": string, "subjectId": string, "topicId": string, "type": "multiple-choice" | "isian", "stem": string, "choices"?: string[], "sourceIds": string[], "sourceLocator": string, "cp_ref": string, "atp_goal_id": string, "difficulty": string, "version": number }], "sudahBenar": string[] }`
+
+Catatan: semua peran boleh. `topicId` kosong → `VALIDATION` "topicId wajib diisi."; topik tidak dikenal → `NOT_FOUND` "Topik tidak ditemukan."; `cluster` selain `erlangga`/`bebas` → `VALIDATION` "cluster harus \"erlangga\" atau \"bebas\".". Soal HANYA yang `available` dan tidak `rejected`; `choices` harus array tepat 4 string (soal rusak dilewati); type selain PG/isian dilewati. Paket TIDAK PERNAH berisi `answer_index`/`answer_text`/`explanation`. `sudahBenar` = id soal yang hasil TERAKHIRNYA benar untuk (pemanggil, topik ini), diurutkan waktu benar menaik.
+
+### `answers.submit`
+
+Request (PG): `{ "action": "answers.submit", "token": string, "questionId": string, "choice": 0 | 1 | 2 | 3 }`
+Request (isian): `{ "action": "answers.submit", "token": string, "questionId": string, "answer": string }`
+
+Response sukses: `{ "ok": true, "recorded": true }` — HANYA itu (feedback ditunda v13.6.0: tanpa benar/salah, tanpa kunci, tanpa pembahasan, tanpa progres).
+
+Catatan: hanya peran `murid` (peran lain → `FORBIDDEN`). `questionId` kosong → `VALIDATION` "questionId wajib diisi."; soal tidak ada → `NOT_FOUND` "Soal tidak ditemukan."; soal tidak `available` atau `rejected` → `FORBIDDEN` "Soal ini tidak tersedia untuk latihan.". PG: `choice` harus angka bulat 0–3, selain itu `VALIDATION` "choice harus angka 0–3.". Isian: `choice` tidak boleh ada (`VALIDATION` "soal isian memakai answer, bukan choice."); `answer` string tidak kosong, maks 200 karakter; penilaian memakai normalisasi isian (pecahan `p/q` → desimal, koma desimal Indonesia, titik ribuan) + alternatif. Type lain → `VALIDATION` "type soal tidak dikenal.". Menulis `progres` (upsert per (username, topik): percobaan +1, benar +1 bila benar, terakhir = sekarang) + satu baris `riwayat_jawaban` DALAM SATU transaksi (pengganti `withDocLock_` GAS yang tidak atomik). Tidak ada penolakan submit ganda — tiap jawaban menambah percobaan + satu baris riwayat. Tidak ada audit.
+
+### `progress.get`
+
+Request: `{ "action": "progress.get", "token": string, "username"?: string }`
+
+Response sukses: `{ "ok": true, "progress": [{ "username": string, "topicId": string, "percobaan": number, "benar": number, "terakhir_pada": string }] }`
+
+Catatan: tanpa `username` → progres sendiri. Bila `username` diisi dan berbeda dari pemanggil: `pemilik_admin` boleh siapa saja; `orang_tua`/`guru` hanya murid yang terpetakan ke dia (tabel `wali_murid`); murid lain → `FORBIDDEN` "Anda hanya boleh melihat progres sendiri.". Target tidak ada di akun → `NOT_FOUND` "Akun tidak ditemukan.". Hasil diurutkan `topic_id` ASC (GAS tidak mengurutkan — penyimpangan kecil demi determinisme).
+
+## Skema tambahan slice 3
+
+Tidak ada migrasi baru. `supabase/migrations/0004_riwayat_tanpa_fk.sql` (lepas FK `question_id → bank_soal` di `riwayat_jawaban` + `tandai_sulit`, diputuskan Andri 10 Des 2026) sudah diterapkan ke staging bersama 0003 — soal K6 boleh tercatat di riwayat/tandai walau id-nya tidak ada di `bank_soal`.
