@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { test } from "node:test";
 
 const read = (path) => readFileSync(new URL(`../${path}`, import.meta.url), "utf8");
@@ -11,10 +11,21 @@ test("Next.js exports to the repository subfolder", () => {
   assert.match(config, /trailingSlash:\s*true/);
 });
 
-test("dynamic API routes and Supabase client are absent", () => {
-  assert.equal(existsSync(new URL("../src/app/api", import.meta.url)), false);
+test("the only API route is the Vercel exec entry; the static export never ships it", () => {
+  // Fase 1: POST /api/exec tinggal di repo ini untuk deploy Vercel, sementara
+  // frontend tetap static-export ke GitHub Pages. Yang dijaga: tidak ada route
+  // lain, tidak ada Supabase JS client, dan hasil export (bila sudah di-build)
+  // tidak pernah memuat /api.
+  const apiDir = new URL("../src/app/api", import.meta.url);
+  assert.equal(existsSync(new URL("../src/app/api/exec/route.ts", import.meta.url)), true);
+  const entries = readdirSync(apiDir);
+  assert.deepEqual(entries, ["exec"]);
+  assert.deepEqual(readdirSync(new URL("../src/app/api/exec", import.meta.url)), ["route.ts"]);
   assert.equal(existsSync(new URL("../src/lib/supabase.ts", import.meta.url)), false);
   assert.doesNotMatch(read("package.json"), /@supabase\/supabase-js/);
+  if (existsSync(new URL("../out", import.meta.url))) {
+    assert.equal(existsSync(new URL("../out/api", import.meta.url)), false);
+  }
 });
 
 test("student curriculum uses metadata rather than importing the question bank", () => {
