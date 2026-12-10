@@ -10,6 +10,13 @@ function getPool(): Pool {
     throw new Error('POSTGRES_URL/DATABASE_URL tidak diset.');
   }
 
+  // `sslmode` di connection string menimpa opsi `ssl` eksplisit di pg
+  // (require dianggap verify-full) sehingga rantai sertifikat pooler
+  // Supabase ditolak; hapus param itu agar opsi `ssl` di bawah yang berlaku.
+  const parsed = new URL(url);
+  parsed.searchParams.delete('sslmode');
+  const cleanUrl = parsed.toString();
+
   const hostname = new URL(url).hostname;
   const isLocalHost =
     hostname === 'localhost' ||
@@ -18,7 +25,7 @@ function getPool(): Pool {
     hostname === '[::1]';
 
   cachedPool = new Pool({
-    connectionString: url,
+    connectionString: cleanUrl,
     // Pooler Supabase mewajibkan SSL (sslmode=require); Postgres lokal tidak.
     ssl: isLocalHost ? false : { rejectUnauthorized: false },
     // Pooler Supabase mode transaksi: koneksi kecil sesuai untuk serverless.
