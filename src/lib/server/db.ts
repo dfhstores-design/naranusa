@@ -5,9 +5,9 @@ let cachedPool: Pool | null = null;
 function getPool(): Pool {
   if (cachedPool) return cachedPool;
 
-  const url = process.env.DATABASE_URL;
+  const url = process.env.POSTGRES_URL || process.env.DATABASE_URL;
   if (!url) {
-    throw new Error('DATABASE_URL tidak diset.');
+    throw new Error('POSTGRES_URL/DATABASE_URL tidak diset.');
   }
 
   const hostname = new URL(url).hostname;

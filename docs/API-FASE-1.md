@@ -13,8 +13,11 @@ saat ekstraksi). Semua endpoint dijangkau via satu route:
 ## Env var (nama saja)
 
 - `DATABASE_URL`
+- `POSTGRES_URL`
 - `NARANUSA_PEPPER`
 - `DB_SCHEMA`
+
+`POSTGRES_URL` (disinkronisasi otomatis oleh integrasi Supabase–Vercel, Production) didahulukan; `DATABASE_URL` sebagai fallback (lokal/Preview).
 
 ## Kode error yang dipakai
 
