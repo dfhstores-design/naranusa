@@ -10,6 +10,7 @@ if (!process.env.DB_SCHEMA) process.env.DB_SCHEMA = 'naranusa_staging';
 
 const dbSchema = process.env.DB_SCHEMA;
 const productionSchema = dbSchema === 'naranusa';
+const SKIP_DB = !process.env.DATABASE_URL || productionSchema;
 const RUN_ID = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
 const USER_PREFIX = `u-tandai-${RUN_ID}`;
 const USER_LIKE = `u-tandai-${RUN_ID}%`;
@@ -73,7 +74,7 @@ async function getTandaiTopic(user, questionId) {
 }
 
 before(async () => {
-  if (productionSchema) return;
+  if (SKIP_DB) return;
 
   muridA = await seedUser(`${USER_PREFIX}-a`, 'murid');
   muridB = await seedUser(`${USER_PREFIX}-b`, 'murid');
@@ -121,7 +122,7 @@ before(async () => {
 });
 
 beforeEach(async () => {
-  if (productionSchema) return;
+  if (SKIP_DB) return;
   await query(
     'DELETE FROM tandai_sulit WHERE murid LIKE $1 OR question_id LIKE $2 OR question_id LIKE $3',
     [USER_LIKE, `${K4_PREFIX}%`, `${K6_PREFIX}%`]
@@ -129,7 +130,7 @@ beforeEach(async () => {
 });
 
 after(async () => {
-  if (productionSchema) return;
+  if (SKIP_DB) return;
 
   await query(
     'DELETE FROM tandai_sulit WHERE murid LIKE $1 OR question_id LIKE $2 OR question_id LIKE $3',
@@ -142,11 +143,11 @@ after(async () => {
   await query('DELETE FROM bank_soal_kelas6 WHERE id LIKE $1', [`${K6_PREFIX}%`]);
 });
 
-test('guard skema produksi', { skip: !productionSchema }, () => {
+test('guard skema produksi', { skip: !productionSchema || !process.env.DATABASE_URL }, () => {
   assert.ok(productionSchema);
 });
 
-test('tambah: murid menandai soal K4 available -> ok, baris ada dengan topic_id dari bank', { skip: productionSchema }, async () => {
+test('tambah: murid menandai soal K4 available -> ok, baris ada dengan topic_id dari bank', { skip: SKIP_DB }, async () => {
   const res = await tambah(muridA, k4Available);
   assert.equal(res.ok, true, JSON.stringify(res));
   assert.deepEqual(res, { ok: true, ditandai: true, sudahAda: false });
@@ -154,7 +155,7 @@ test('tambah: murid menandai soal K4 available -> ok, baris ada dengan topic_id 
   assert.equal(await getTandaiTopic(muridA, k4Available), K4_TOPIC);
 });
 
-test('tambah ganda: soal sama murid sama -> ok sudahAda:true dan hanya satu baris', { skip: productionSchema }, async () => {
+test('tambah ganda: soal sama murid sama -> ok sudahAda:true dan hanya satu baris', { skip: SKIP_DB }, async () => {
   await tambah(muridA, k4Available);
   const res = await tambah(muridA, k4Available);
   assert.equal(res.ok, true, JSON.stringify(res));
@@ -162,51 +163,51 @@ test('tambah ganda: soal sama murid sama -> ok sudahAda:true dan hanya satu bari
   assert.equal(await countTandai(muridA, k4Available), 1);
 });
 
-test('tambah: soal K6 mode latihan status lolos -> ok, topic_id = bab', { skip: productionSchema }, async () => {
+test('tambah: soal K6 mode latihan status lolos -> ok, topic_id = bab', { skip: SKIP_DB }, async () => {
   const res = await tambah(muridA, k6Lolos);
   assert.equal(res.ok, true, JSON.stringify(res));
   assert.deepEqual(res, { ok: true, ditandai: true, sudahAda: false });
   assert.equal(await getTandaiTopic(muridA, k6Lolos), K6_BAB);
 });
 
-test('tambah: soal K6 status draf -> FORBIDDEN', { skip: productionSchema }, async () => {
+test('tambah: soal K6 status draf -> FORBIDDEN', { skip: SKIP_DB }, async () => {
   const res = await tambah(muridA, k6Draf);
   assert.equal(res.ok, false, JSON.stringify(res));
   assert.deepEqual(res.error, { code: 'FORBIDDEN', message: 'Soal ini tidak tersedia untuk latihan.' });
 });
 
-test('tambah: soal tidak ada di kedua bank -> NOT_FOUND', { skip: productionSchema }, async () => {
+test('tambah: soal tidak ada di kedua bank -> NOT_FOUND', { skip: SKIP_DB }, async () => {
   const missingId = `${K6_PREFIX}-missing`;
   const res = await tambah(muridA, missingId);
   assert.equal(res.ok, false, JSON.stringify(res));
   assert.deepEqual(res.error, { code: 'NOT_FOUND', message: 'Soal tidak ditemukan.' });
 });
 
-test('tambah: soal K4 learner_availability bukan available -> FORBIDDEN', { skip: productionSchema }, async () => {
+test('tambah: soal K4 learner_availability bukan available -> FORBIDDEN', { skip: SKIP_DB }, async () => {
   const res = await tambah(muridA, k4NotAvailable);
   assert.equal(res.ok, false, JSON.stringify(res));
   assert.deepEqual(res.error, { code: 'FORBIDDEN', message: 'Soal ini tidak tersedia untuk latihan.' });
 });
 
-test('tambah: soal K4 review_status rejected -> FORBIDDEN', { skip: productionSchema }, async () => {
+test('tambah: soal K4 review_status rejected -> FORBIDDEN', { skip: SKIP_DB }, async () => {
   const res = await tambah(muridA, k4Rejected);
   assert.equal(res.ok, false, JSON.stringify(res));
   assert.deepEqual(res.error, { code: 'FORBIDDEN', message: 'Soal ini tidak tersedia untuk latihan.' });
 });
 
-test('tambah: tanpa questionId -> VALIDATION', { skip: productionSchema }, async () => {
+test('tambah: tanpa questionId -> VALIDATION', { skip: SKIP_DB }, async () => {
   const res = await tandaiHandlers['tandai.tambah']({ token: muridA.token });
   assert.equal(res.ok, false, JSON.stringify(res));
   assert.deepEqual(res.error, { code: 'VALIDATION', message: 'questionId wajib diisi.' });
 });
 
-test('tambah: oleh orang_tua -> FORBIDDEN', { skip: productionSchema }, async () => {
+test('tambah: oleh orang_tua -> FORBIDDEN', { skip: SKIP_DB }, async () => {
   const res = await tambah(orangTua, k4Available);
   assert.equal(res.ok, false, JSON.stringify(res));
   assert.deepEqual(res.error, { code: 'FORBIDDEN', message: 'Peran Anda tidak boleh melakukan ini.' });
 });
 
-test('hapus: tambah lalu hapus -> ok dihapus:true dan baris hilang', { skip: productionSchema }, async () => {
+test('hapus: tambah lalu hapus -> ok dihapus:true dan baris hilang', { skip: SKIP_DB }, async () => {
   await tambah(muridB, k4Available);
   const res = await hapus(muridB, k4Available);
   assert.equal(res.ok, true, JSON.stringify(res));
@@ -214,13 +215,13 @@ test('hapus: tambah lalu hapus -> ok dihapus:true dan baris hilang', { skip: pro
   assert.equal(await countTandai(muridB, k4Available), 0);
 });
 
-test('hapus: tanda tidak ada -> NOT_FOUND', { skip: productionSchema }, async () => {
+test('hapus: tanda tidak ada -> NOT_FOUND', { skip: SKIP_DB }, async () => {
   const res = await hapus(muridC, k4Available);
   assert.equal(res.ok, false, JSON.stringify(res));
   assert.deepEqual(res.error, { code: 'NOT_FOUND', message: 'Tanda tidak ditemukan.' });
 });
 
-test('hapus oleh murid lain: tanda A tidak ikut terhapus', { skip: productionSchema }, async () => {
+test('hapus oleh murid lain: tanda A tidak ikut terhapus', { skip: SKIP_DB }, async () => {
   await tambah(muridA, k4Available);
   const res = await hapus(muridC, k4Available);
   assert.equal(res.ok, false, JSON.stringify(res));
@@ -228,19 +229,19 @@ test('hapus oleh murid lain: tanda A tidak ikut terhapus', { skip: productionSch
   assert.equal(await countTandai(muridA, k4Available), 1);
 });
 
-test('hapus: tanpa questionId -> VALIDATION', { skip: productionSchema }, async () => {
+test('hapus: tanpa questionId -> VALIDATION', { skip: SKIP_DB }, async () => {
   const res = await tandaiHandlers['tandai.hapus']({ token: muridA.token });
   assert.equal(res.ok, false, JSON.stringify(res));
   assert.deepEqual(res.error, { code: 'VALIDATION', message: 'questionId wajib diisi.' });
 });
 
-test('list: oleh murid -> FORBIDDEN', { skip: productionSchema }, async () => {
+test('list: oleh murid -> FORBIDDEN', { skip: SKIP_DB }, async () => {
   const res = await list(muridA);
   assert.equal(res.ok, false, JSON.stringify(res));
   assert.deepEqual(res.error, { code: 'FORBIDDEN', message: 'Peran Anda tidak boleh melakukan ini.' });
 });
 
-test('list oleh orang_tua terpetakan: 2 murid menandai soal yang sama -> satu grup dengan jumlah 2', { skip: productionSchema }, async () => {
+test('list oleh orang_tua terpetakan: 2 murid menandai soal yang sama -> satu grup dengan jumlah 2', { skip: SKIP_DB }, async () => {
   await tambah(muridA, k4Available);
   await tambah(muridB, k4Available);
 
@@ -253,7 +254,7 @@ test('list oleh orang_tua terpetakan: 2 murid menandai soal yang sama -> satu gr
   assert.deepEqual(new Set(group.murid), new Set([muridA.username, muridB.username]));
 });
 
-test('list oleh orang_tua terpetakan: filter murid ke anak terpetakan -> hanya grup anak itu', { skip: productionSchema }, async () => {
+test('list oleh orang_tua terpetakan: filter murid ke anak terpetakan -> hanya grup anak itu', { skip: SKIP_DB }, async () => {
   await tambah(muridA, k4Available);
   await tambah(muridB, k4Available);
 
@@ -265,13 +266,13 @@ test('list oleh orang_tua terpetakan: filter murid ke anak terpetakan -> hanya g
   assert.deepEqual(group.murid, [muridA.username]);
 });
 
-test('list oleh orang_tua: filter murid tidak terpetakan -> FORBIDDEN', { skip: productionSchema }, async () => {
+test('list oleh orang_tua: filter murid tidak terpetakan -> FORBIDDEN', { skip: SKIP_DB }, async () => {
   const res = await list(orangTua, { murid: muridC.username });
   assert.equal(res.ok, false, JSON.stringify(res));
   assert.deepEqual(res.error, { code: 'FORBIDDEN', message: 'Murid ini bukan tanggungan Anda.' });
 });
 
-test('list oleh guru dan pemilik_admin: melihat semua murid dan urutan jumlah DESC lalu questionId ASC', { skip: productionSchema }, async () => {
+test('list oleh guru dan pemilik_admin: melihat semua murid dan urutan jumlah DESC lalu questionId ASC', { skip: SKIP_DB }, async () => {
   await tambah(muridA, k4Available);
   await tambah(muridB, k4Available);
   await tambah(muridA, k4Available2);
@@ -285,7 +286,7 @@ test('list oleh guru dan pemilik_admin: melihat semua murid dan urutan jumlah DE
   assert.deepEqual(adminRes.tandai.map((g) => g.questionId), [k4Available, k4Available2]);
 });
 
-test('list oleh orang_tua tanpa murid terpetakan -> ok tandai: []', { skip: productionSchema }, async () => {
+test('list oleh orang_tua tanpa murid terpetakan -> ok tandai: []', { skip: SKIP_DB }, async () => {
   await tambah(muridA, k4Available);
 
   const res = await list(orangTuaKosong);
@@ -293,7 +294,7 @@ test('list oleh orang_tua tanpa murid terpetakan -> ok tandai: []', { skip: prod
   assert.deepEqual(res.tandai, []);
 });
 
-test('list filter questionId -> hanya grup soal itu', { skip: productionSchema }, async () => {
+test('list filter questionId -> hanya grup soal itu', { skip: SKIP_DB }, async () => {
   await tambah(muridB, k4Available2);
 
   const res = await list(guru, { questionId: k4Available2 });

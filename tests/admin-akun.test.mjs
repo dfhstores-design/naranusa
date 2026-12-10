@@ -9,7 +9,8 @@ import { authLogin } from '../src/lib/server/handlers/auth.ts';
 import { adminAkunHandlers } from '../src/lib/server/handlers/admin-akun.ts';
 
 const productionSchema = process.env.DB_SCHEMA === 'naranusa';
-const dbTest = productionSchema ? test.skip : test;
+const SKIP_DB = !process.env.DATABASE_URL || productionSchema;
+const dbTest = SKIP_DB ? test.skip : test;
 
 const RUN_ID = Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
 const PREFIX = 'uak-' + RUN_ID.slice(-8);
@@ -33,7 +34,7 @@ async function seedUser(username, peran) {
 }
 
 before(async () => {
-  if (productionSchema) return;
+  if (SKIP_DB) return;
 
   const seedRoles = {
     admin: 'pemilik_admin',
@@ -49,7 +50,7 @@ before(async () => {
 });
 
 after(async () => {
-  if (productionSchema) return;
+  if (SKIP_DB) return;
 
   const like1 = `${PREFIX}%`;
   const like2 = `${CREATE_PREFIX}%`;

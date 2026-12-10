@@ -10,6 +10,7 @@ if (!process.env.DB_SCHEMA) process.env.DB_SCHEMA = 'naranusa_staging';
 
 const schema = process.env.DB_SCHEMA;
 const isProduction = schema === 'naranusa';
+const SKIP_DB = !process.env.DATABASE_URL || isProduction;
 
 if (isProduction) {
   test('TKA DB tests skipped (production schema)', () => {
@@ -122,6 +123,7 @@ if (isProduction) {
   }
 
   before(async () => {
+    if (SKIP_DB) return;
     await q(`DELETE FROM bank_soal_kelas6 WHERE id LIKE '${prefix}%'`);
     await q(`DELETE FROM stimulus_kelas6 WHERE stimulus_id LIKE '${prefix}%'`);
     await q(`DELETE FROM percobaan WHERE username LIKE '${prefix}%'`);
@@ -130,6 +132,7 @@ if (isProduction) {
   });
 
   after(async () => {
+    if (SKIP_DB) return;
     await q(`DELETE FROM bank_soal_kelas6 WHERE id LIKE '${prefix}%'`);
     await q(`DELETE FROM stimulus_kelas6 WHERE stimulus_id LIKE '${prefix}%'`);
     await q(`DELETE FROM percobaan WHERE username LIKE '${prefix}%'`);
@@ -137,7 +140,7 @@ if (isProduction) {
     await q(`DELETE FROM akun WHERE username LIKE '${prefix}%'`);
   });
 
-  test('getPackage: 30 soal, tanpa kunci, durasi 75, jenis tka, paket sesuai', async () => {
+  test('getPackage: 30 soal, tanpa kunci, durasi 75, jenis tka, paket sesuai', { skip: SKIP_DB }, async () => {
     const user = await seedUser('murid');
     const mapel = 'mtk';
     const paket = '1';
@@ -178,7 +181,7 @@ if (isProduction) {
     }
   });
 
-  test('getPackage: VALIDATION/ FORBIDDEN/ UNAUTHORIZED', async () => {
+  test('getPackage: VALIDATION/ FORBIDDEN/ UNAUTHORIZED', { skip: SKIP_DB }, async () => {
     const user = await seedUser('murid');
     const mtkRows = makeBankRows('mtk', '1', 30);
     await seedBank(mtkRows);
@@ -234,7 +237,7 @@ if (isProduction) {
     }
   });
 
-  test('getPackage BI: stimulus berurutan dan isian maks 5', async () => {
+  test('getPackage BI: stimulus berurutan dan isian maks 5', { skip: SKIP_DB }, async () => {
     const user = await seedUser('murid');
     const mapel = 'bi';
     const paket = '1';
@@ -289,7 +292,7 @@ if (isProduction) {
     }
   });
 
-  test('submit perfect: skor 100, kunci tampil, pembahasan, perIndikator', async () => {
+  test('submit perfect: skor 100, kunci tampil, pembahasan, perIndikator', { skip: SKIP_DB }, async () => {
     const user = await seedUser('murid');
     const mapel = 'mtk';
     const paket = '1';
@@ -337,7 +340,7 @@ if (isProduction) {
     }
   });
 
-  test('submit partial: sebagian salah/kosong, skor sesuai rumus', async () => {
+  test('submit partial: sebagian salah/kosong, skor sesuai rumus', { skip: SKIP_DB }, async () => {
     const user = await seedUser('murid');
     const mapel = 'mtk';
     const paket = '1';
@@ -387,7 +390,7 @@ if (isProduction) {
     }
   });
 
-  test('submit ganda/not found/jawaban bukan objek', async () => {
+  test('submit ganda/not found/jawaban bukan objek', { skip: SKIP_DB }, async () => {
     const user = await seedUser('murid');
     const mapel = 'mtk';
     const paket = '1';
@@ -438,7 +441,7 @@ if (isProduction) {
     }
   });
 
-  test('submit overdue/cepat + tidak menulis riwayat/progres', async () => {
+  test('submit overdue/cepat + tidak menulis riwayat/progres', { skip: SKIP_DB }, async () => {
     const user = await seedUser('murid');
     const mapel = 'mtk';
     const paket = '1';
@@ -509,7 +512,7 @@ if (isProduction) {
     }
   });
 
-  test('penilaian tipe PG + isian lewat submit penuh', async () => {
+  test('penilaian tipe PG + isian lewat submit penuh', { skip: SKIP_DB }, async () => {
     const user = await seedUser('murid');
     const mapel = 'mtk';
     const paket = '1';
@@ -559,7 +562,7 @@ if (isProduction) {
     }
   });
 
-  test('followUp: tanpa TKA selesai VALIDATION; setelah selesai 5 soal', async () => {
+  test('followUp: tanpa TKA selesai VALIDATION; setelah selesai 5 soal', { skip: SKIP_DB }, async () => {
     const user = await seedUser('murid');
     const mapel = 'mtk';
     const paket = '1';
@@ -625,7 +628,7 @@ if (isProduction) {
     }
   });
 
-  test('followUp: FORBIDDEN, VALIDATION mapel salah', async () => {
+  test('followUp: FORBIDDEN, VALIDATION mapel salah', { skip: SKIP_DB }, async () => {
     const ortu = await seedUser('orang_tua');
     const res1 = await tkaHandlers['tka.followUp']({ token: ortu.token, mapel: 'mtk' });
     assert.equal(res1.ok, false);
