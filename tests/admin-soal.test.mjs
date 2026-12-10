@@ -5,7 +5,8 @@ process.env.NARANUSA_PEPPER = 'PEPPER-UJI';
 if (!process.env.DB_SCHEMA) process.env.DB_SCHEMA = 'naranusa_staging';
 
 const productionSchema = process.env.DB_SCHEMA === 'naranusa';
-const suite = productionSchema ? test.skip : test;
+const SKIP_DB = !process.env.DATABASE_URL || productionSchema;
+const suite = SKIP_DB ? test.skip : test;
 
 const { query, hashPasswordBaru } = await import('../src/lib/server/auth.ts');
 const { authLogin } = await import('../src/lib/server/handlers/auth.ts');
