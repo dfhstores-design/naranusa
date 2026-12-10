@@ -42,7 +42,8 @@ export async function POST(req: Request): Promise<Response> {
   try {
     const hasil = await handler(body);
     return NextResponse.json(hasil);
-  } catch {
+  } catch (e) {
+    console.error('api/exec', action, e instanceof Error ? e.message : String(e));
     return NextResponse.json(err('INTERNAL', 'Terjadi kesalahan di server. Coba lagi.'));
   }
 }

@@ -10,8 +10,17 @@ function getPool(): Pool {
     throw new Error('DATABASE_URL tidak diset.');
   }
 
+  const hostname = new URL(url).hostname;
+  const isLocalHost =
+    hostname === 'localhost' ||
+    hostname === '127.0.0.1' ||
+    hostname === '::1' ||
+    hostname === '[::1]';
+
   cachedPool = new Pool({
     connectionString: url,
+    // Pooler Supabase mewajibkan SSL (sslmode=require); Postgres lokal tidak.
+    ssl: isLocalHost ? false : { rejectUnauthorized: false },
     // Pooler Supabase mode transaksi: koneksi kecil sesuai untuk serverless.
     max: 2,
     idleTimeoutMillis: 10_000,
