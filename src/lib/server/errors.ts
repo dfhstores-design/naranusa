@@ -22,4 +22,5 @@ export const E = {
   BUSY: 'BUSY',
   BAD_REQUEST: 'BAD_REQUEST',
   INTERNAL: 'INTERNAL',
+  PREMIUM_REQUIRED: 'PREMIUM_REQUIRED',
 } as const;

@@ -1,6 +1,7 @@
 import { err, ok, type ApiEnvelope } from '../errors.ts';
-import { query } from '../db.ts';
+import { query, withTransaction } from '../db.ts';
 import { requireAuth } from '../auth.ts';
+import { butuhPremium } from '../premium.ts';
 import { SUBJECT_IDS, TOPICS } from '../data/topics.ts';
 
 // ========== Tipe internal ==========
@@ -554,6 +555,16 @@ export async function latihanGetPaketK4(
   if (!authResult.ok) return err(authResult.code, authResult.message);
   const username = authResult.ctx.session.username;
 
+  const gate = await withTransaction(async (client) =>
+    butuhPremium(client, username, 'K4'),
+  );
+  if (!gate.boleh) {
+    return err(
+      'PREMIUM_REQUIRED',
+      'Fitur ini berbayar untuk Kelas 4. Masa trial 7 hari kamu sudah habis \u2014 minta wali untuk berlangganan.',
+    );
+  }
+
   const subjectId = body.subjectId;
   if (typeof subjectId !== 'string' || !SUBJECT_IDS.includes(subjectId)) {
     return err('VALIDATION', 'subjectId tidak valid.');
@@ -831,6 +842,17 @@ export async function latihanKumpulK4(
 ): Promise<ApiEnvelope> {
   const authResult = await requireAuth(body, ['murid']);
   if (!authResult.ok) return err(authResult.code, authResult.message);
+  const username = authResult.ctx.session.username;
+
+  const gate = await withTransaction(async (client) =>
+    butuhPremium(client, username, 'K4'),
+  );
+  if (!gate.boleh) {
+    return err(
+      'PREMIUM_REQUIRED',
+      'Fitur ini berbayar untuk Kelas 4. Masa trial 7 hari kamu sudah habis \u2014 minta wali untuk berlangganan.',
+    );
+  }
 
   const subjectId = body.subjectId;
   if (typeof subjectId !== 'string' || !SUBJECT_IDS.includes(subjectId)) {
@@ -1027,6 +1049,17 @@ export async function latihanKumpul(
 ): Promise<ApiEnvelope> {
   const authResult = await requireAuth(body, ['murid']);
   if (!authResult.ok) return err(authResult.code, authResult.message);
+  const username = authResult.ctx.session.username;
+
+  const gate = await withTransaction(async (client) =>
+    butuhPremium(client, username, 'K4'),
+  );
+  if (!gate.boleh) {
+    return err(
+      'PREMIUM_REQUIRED',
+      'Fitur ini berbayar untuk Kelas 4. Masa trial 7 hari kamu sudah habis \u2014 minta wali untuk berlangganan.',
+    );
+  }
 
   const questionIds = body.questionIds;
   if (!Array.isArray(questionIds) || questionIds.length === 0) {

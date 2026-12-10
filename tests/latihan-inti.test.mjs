@@ -34,6 +34,8 @@ async function cleanDatabase() {
   await query(`DELETE FROM progres WHERE username LIKE '${PREFIX}%'`);
   await query(`DELETE FROM bank_soal WHERE id LIKE '${PREFIX}%'`);
   await query(`DELETE FROM wali_murid WHERE pemegang LIKE '${PREFIX}%' OR murid LIKE '${PREFIX}%'`);
+  await query(`DELETE FROM langganan WHERE username LIKE '${PREFIX}%'`);
+  await query(`DELETE FROM akses_premium_manual WHERE username LIKE '${PREFIX}%'`);
   await query(`DELETE FROM akun WHERE username LIKE '${PREFIX}%'`);
 }
 
