@@ -80,7 +80,7 @@ interface AttemptRow {
   terlambat: boolean;
 }
 
-interface BarisBankK6 {
+export interface BarisBankK6 {
   id: string;
   mapel: string;
   mode: string;
@@ -122,13 +122,13 @@ interface ModeK6 {
   bab: string[];
 }
 
-interface StimulusK6 {
+export interface StimulusK6 {
   id: string;
   jenis: string;
   isi: string;
 }
 
-interface SoalK6Internal {
+export interface SoalK6Internal {
   id: string;
   stimulus_id: string;
   tipe_soal: string;
@@ -145,7 +145,7 @@ interface SoalK6Internal {
   subbab?: string;
 }
 
-interface PaketSusun {
+export interface PaketSusun {
   questions: SoalK6Internal[];
   stimuli: StimulusK6[];
 }
@@ -162,7 +162,7 @@ interface PaketServer {
   bab?: string[];
 }
 
-interface PubQuestion {
+export interface PubQuestion {
   id: string;
   stimulus_id: string;
   tipe_soal: string;
@@ -174,7 +174,7 @@ interface PubQuestion {
   subbab?: string;
 }
 
-interface PubAttempt {
+export interface PubAttempt {
   attemptId: string;
   mapel: string;
   jenis: string;
@@ -190,7 +190,7 @@ interface PubAttempt {
   isianCapBestEffort?: boolean;
 }
 
-interface AttemptDb {
+export interface AttemptDb {
   attempt_id: string;
   username: string;
   mapel: string;
@@ -204,7 +204,7 @@ interface AttemptDb {
   terlambat: boolean;
 }
 
-interface SusunPaketOpts {
+export interface SusunPaketOpts {
   jumlahTarget: number;
   kelompokkanPerStimulus: boolean;
   maxIsian: number;
@@ -362,7 +362,7 @@ async function latihanBacaMode_(mapel: string): Promise<ModeK6[]> {
   return out;
 }
 
-async function tkaReadStimulus_(): Promise<Record<string, StimulusK6>> {
+export async function tkaReadStimulus_(): Promise<Record<string, StimulusK6>> {
   const sql = `SELECT stimulus_id, jenis, isi FROM stimulus_kelas6`;
   const res = await query<StimulusRowK6>(sql);
   const rows = res.rows;
@@ -636,19 +636,19 @@ function latihanRegroupBI_(paket: PaketSusun): void {
   paket.stimuli = newStim;
 }
 
-function tkaParseKunciHuruf_(kunci: unknown): string[] {
+export function tkaParseKunciHuruf_(kunci: unknown): string[] {
   const s = typeof kunci === 'string' ? kunci.trim() : '';
   if (!s) return [];
   return s.split(',').map(p => p.trim().toUpperCase()).filter(Boolean);
 }
 
-function tkaParseKunciKategori_(kunci: unknown): string[] {
+export function tkaParseKunciKategori_(kunci: unknown): string[] {
   const s = typeof kunci === 'string' ? kunci.trim() : '';
   if (!s) return [];
   return s.split(',').map(p => p.trim()).filter(Boolean);
 }
 
-function tkaSusunPaket_(bankRows: BarisBankK6[], stimuli: Record<string, StimulusK6>, opts: SusunPaketOpts): PaketSusun {
+export function tkaSusunPaket_(bankRows: BarisBankK6[], stimuli: Record<string, StimulusK6>, opts: SusunPaketOpts): PaketSusun {
   const { jumlahTarget, kelompokkanPerStimulus, maxIsian } = opts;
   let pilih: BarisBankK6[];
 
@@ -791,7 +791,7 @@ function tkaSusunPaket_(bankRows: BarisBankK6[], stimuli: Record<string, Stimulu
   return { questions: soalOut, stimuli: stimuliOut };
 }
 
-async function tkaBuatAttempt_(
+export async function tkaBuatAttempt_(
   username: string,
   mapel: string,
   jenis: string,
@@ -851,7 +851,7 @@ async function tkaBuatAttempt_(
   };
 }
 
-async function tkaCariAttemptTx(client: PoolClient, attemptId: string, username: string): Promise<AttemptDb | null> {
+export async function tkaCariAttemptTx(client: PoolClient, attemptId: string, username: string): Promise<AttemptDb | null> {
   const sql = `SELECT attempt_id, username, mapel, jenis, paket_json, jawaban_json, skor, skor_per_indikator_json, mulai_pada, selesai_pada, terlambat
                FROM percobaan
                WHERE attempt_id = $1 AND username = $2`;
@@ -892,7 +892,7 @@ async function tkaCariAttemptTx(client: PoolClient, attemptId: string, username:
   };
 }
 
-function tkaSkorSatu_(soal: SoalK6Internal, jawaban: unknown): boolean {
+export function tkaSkorSatu_(soal: SoalK6Internal, jawaban: unknown): boolean {
   const tipe = soal.tipe_soal;
 
   if (tipe === 'isian') {
@@ -950,7 +950,7 @@ function tkaSkorSatu_(soal: SoalK6Internal, jawaban: unknown): boolean {
   return false;
 }
 
-function tkaKunciTampil_(soal: SoalK6Internal): string {
+export function tkaKunciTampil_(soal: SoalK6Internal): string {
   const kunciRaw = soal.kunciRaw;
   const tipe = soal.tipe_soal;
 

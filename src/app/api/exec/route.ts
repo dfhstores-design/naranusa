@@ -3,15 +3,17 @@ import { authHandlers, type AuthAction } from '@/lib/server/handlers/auth';
 import { latihanHandlers, type LatihanAction } from '@/lib/server/handlers/latihan';
 import { latihanK6Handlers, type LatihanK6Action } from '@/lib/server/handlers/latihan-k6';
 import { latihanIntiHandlers, type LatihanIntiAction } from '@/lib/server/handlers/latihan-inti';
+import { tkaHandlers, type TkaAction } from '@/lib/server/handlers/tka';
 import { err, type ApiEnvelope } from '@/lib/server/errors';
 
-type Action = AuthAction | LatihanAction | LatihanK6Action | LatihanIntiAction;
+type Action = AuthAction | LatihanAction | LatihanK6Action | LatihanIntiAction | TkaAction;
 
 const handlers: Record<string, (b: Record<string, unknown>) => Promise<ApiEnvelope>> = {
   ...authHandlers,
   ...latihanHandlers,
   ...latihanK6Handlers,
   ...latihanIntiHandlers,
+  ...tkaHandlers,
 };
 
 export const runtime = 'nodejs';

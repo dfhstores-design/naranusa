@@ -199,3 +199,127 @@ Catatan: tanpa `username` → progres sendiri. Bila `username` diisi dan berbeda
 ## Skema tambahan slice 3
 
 Tidak ada migrasi baru. `supabase/migrations/0004_riwayat_tanpa_fk.sql` (lepas FK `question_id → bank_soal` di `riwayat_jawaban` + `tandai_sulit`, diputuskan Andri 10 Des 2026) sudah diterapkan ke staging bersama 0003 — soal K6 boleh tercatat di riwayat/tandai walau id-nya tidak ada di `bank_soal`.
+
+## TKA (Slice 4)
+
+Semua action dipanggil lewat `POST /api/exec` dengan field `action`.
+
+### `tka.getPackage`
+
+Request:
+
+```json
+{
+  "action": "tka.getPackage",
+  "token": "<token murid>",
+  "mapel": "bi | mtk",
+  "paket": "1"
+}
+```
+
+`paket` opsional. Bila tidak dikirim, sistem memilih paket acak.
+
+Response sukses:
+
+```json
+{
+  "ok": true,
+  "attemptId": "attempt-...",
+  "mapel": "bi",
+  "jenis": "tka",
+  "durasiMenit": 75,
+  "totalSoal": 30,
+  "stimuli": [],
+  "questions": [],
+  "paket": "1"
+}
+```
+
+Catatan:
+- `questions` TIDAK berisi `kunciRaw`, `pembahasan`, `opsiAsli`, atau `opsiAsliIdx`.
+- Khusus `mapel: "bi"`, soal dengan stimulus dikelompokkan berurutan.
+- Isian maksimal 5 soal.
+- Error utama: `VALIDATION`, `UNAUTHORIZED`, `FORBIDDEN`, `TKA_BELUM_LENGKAP`.
+
+### `tka.submit`
+
+Request:
+
+```json
+{
+  "action": "tka.submit",
+  "token": "<token murid>",
+  "attemptId": "attempt-...",
+  "jawaban": {
+    "<questionId>": "<jawaban>"
+  }
+}
+```
+
+`jawaban` harus objek, bukan array.
+
+Response sukses:
+
+```json
+{
+  "ok": true,
+  "skor": 83.3,
+  "benar": 25,
+  "total": 30,
+  "terlambat": false,
+  "skorPerIndikator": {
+    "ind-1": {
+      "benar": 25,
+      "total": 30
+    }
+  },
+  "hasil": [
+    {
+      "id": "soal-...",
+      "benar": true,
+      "kunci": "A",
+      "pembahasan": "pembahasan"
+    }
+  ]
+}
+```
+
+Catatan:
+- Skor dihitung: `Math.round((benar / total) * 1000) / 10`.
+- `hasil` menyertakan kunci dan pembahasan untuk ditampilkan setelah submit.
+- `terlambat` dihitung dari `paket_json.mulaiPada` dan `durasiMenit`.
+- Submit yang sudah selesai akan menghasilkan `VALIDATION` dengan pesan `Paket ini sudah dikumpulkan.`
+- Error lain: `NOT_FOUND`, `BUSY`, `INTERNAL`.
+
+### `tka.followUp`
+
+Request:
+
+```json
+{
+  "action": "tka.followUp",
+  "token": "<token murid>",
+  "mapel": "bi | mtk"
+}
+```
+
+Response sukses:
+
+```json
+{
+  "ok": true,
+  "attemptId": "attempt-...",
+  "mapel": "bi",
+  "jenis": "followup",
+  "durasiMenit": 15,
+  "totalSoal": 5,
+  "stimuli": [],
+  "questions": []
+}
+```
+
+Catatan:
+- Tidak ada field `paket`.
+- Sistem membaca `skor_per_indikator_json` attempt TKA terakhir yang sudah selesai.
+- Dipilih 5 soal dari indikator terlemah secara round-robin dengan fallback acak.
+- Error: `VALIDATION` bila mapel salah atau belum ada attempt TKA selesai, `TKA_BELUM_LENGKAP` bila bank soal TKA kosong.
