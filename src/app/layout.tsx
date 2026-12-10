@@ -5,8 +5,8 @@ import "./globals.css";
 const basePath = "/naranusa";
 
 export const metadata: Metadata = {
-  title: "NaraNusa — Belajar Seru Kelas 4",
-  description: "Latihan Kelas 4 & 6 — 9 mata pelajaran Kelas 4, 3.275 soal kurasi Erlangga dengan pembahasan, progres tersimpan aman di server.",
+  title: "NaraNusa — Belajar Seru SD",
+  description: "Latihan semua jenjang SD (Kelas 1–6), Kurikulum Merdeka — soal kurasi dengan pembahasan, progres tersimpan aman di server.",
   applicationName: "NaraNusa",
   manifest: `${basePath}/manifest.webmanifest`,
   appleWebApp: { capable: true, title: "NaraNusa", statusBarStyle: "default" },
