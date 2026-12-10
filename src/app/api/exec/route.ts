@@ -6,9 +6,11 @@ import { latihanK6Handlers, type LatihanK6Action } from '@/lib/server/handlers/l
 import { latihanIntiHandlers, type LatihanIntiAction } from '@/lib/server/handlers/latihan-inti';
 import { tkaHandlers, type TkaAction } from '@/lib/server/handlers/tka';
 import { tandaiHandlers, type TandaiAction } from '@/lib/server/handlers/tandai';
+import { adminSoalHandlers, type AdminSoalAction } from '@/lib/server/handlers/admin-soal';
+import { adminAkunHandlers, type AdminAkunAction } from '@/lib/server/handlers/admin-akun';
 import { err, type ApiEnvelope } from '@/lib/server/errors';
 
-type Action = AuthAction | LatihanAction | LatihanK6Action | LatihanIntiAction | TkaAction | TandaiAction;
+type Action = AuthAction | LatihanAction | LatihanK6Action | LatihanIntiAction | TkaAction | TandaiAction | AdminSoalAction | AdminAkunAction;
 
 const handlers: Record<string, (b: Record<string, unknown>) => Promise<ApiEnvelope>> = {
   ...authHandlers,
@@ -17,6 +19,8 @@ const handlers: Record<string, (b: Record<string, unknown>) => Promise<ApiEnvelo
   ...latihanIntiHandlers,
   ...tkaHandlers,
   ...tandaiHandlers,
+  ...adminSoalHandlers,
+  ...adminAkunHandlers,
 };
 
 export const runtime = 'nodejs';
@@ -28,13 +32,11 @@ export async function POST(req: Request): Promise<Response> {
   } catch {
     return NextResponse.json(err('BAD_REQUEST', 'Badan permintaan bukan JSON yang valid.'));
   }
-
   const action = typeof body?.action === 'string' ? body.action : '';
   const handler = handlers[action as Action];
   if (!handler) {
     return NextResponse.json(err('BAD_REQUEST', 'action tidak dikenal.'));
   }
-
   try {
     const hasil = await handler(body);
     return NextResponse.json(hasil);

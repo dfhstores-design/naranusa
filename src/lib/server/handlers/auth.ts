@@ -35,21 +35,29 @@ const LOCK_MINUTES = 15;
 
 const KARAKTER_VALID = ['nara', 'nusa', 'sari', 'bima', 'dita', 'rafi', 'lina', 'wayan'];
 
-function normalizeUsername(u: unknown): string {
+export function normalizeUsername(u: unknown): string {
   if (typeof u !== 'string') return '';
   return u.trim().toLowerCase().replace(/\s+/g, ' ');
 }
 
-function validUsername(u: string): boolean {
+export function validUsername(u: string): boolean {
   if (!u || u.length < 3 || u.length > 32) return false;
   return /^[a-z0-9][a-z0-9 ._\-]{2,31}$/.test(u);
 }
 
-function passwordLenForRole(role: string): number {
+export function validUsernameForRole(u: string, peran: string): boolean {
+  if (peran === 'murid') {
+    if (!u || u.length < 4 || u.length > 24) return false;
+    return /^[a-z0-9][a-z0-9 ._\-]{3,23}$/.test(u);
+  }
+  return validUsername(u);
+}
+
+export function passwordLenForRole(role: string): number {
   return role === 'murid' ? 6 : 8;
 }
 
-function validPasswordForRole(pw: unknown, role: string, username?: string): boolean {
+export function validPasswordForRole(pw: unknown, role: string, username?: string): boolean {
   if (typeof pw !== 'string') return false;
   if (pw.length !== passwordLenForRole(role)) return false;
   if (/\s/.test(pw)) return false;
@@ -138,14 +146,14 @@ async function waliPunyaMurid(client: PoolClient, pemegang: string, murid: strin
   return (res.rowCount ?? 0) > 0;
 }
 
-async function auditTx(client: PoolClient, pelaku: string, aksi: string, rincian: string): Promise<void> {
+export async function auditTx(client: PoolClient, pelaku: string, aksi: string, rincian: string): Promise<void> {
   await client.query(
     'INSERT INTO audit (waktu, pelaku, aksi, rincian) VALUES (NOW(), $1, $2, $3::jsonb)',
     [pelaku, aksi, JSON.stringify(rincian)],
   );
 }
 
-function isBusyError(e: unknown): boolean {
+export function isBusyError(e: unknown): boolean {
   const code = (e as { code?: string } | null)?.code;
   return code === '55P03';
 }
