@@ -361,3 +361,232 @@ List `tandai` berisi agregasi per `question_id`, diurutkan berdasarkan `jumlah` 
 GAS hanya mencari `Bank_Soal` (K4) sehingga id soal K6 akan `NOT_FOUND`. API baru sengaja lookup dua tahap: K4 dulu (`bank_soal`), lalu K6 (`bank_soal_kelas6`).
 
 Aturan K6: `status` harus `'lolos'`; selain itu `FORBIDDEN 'Soal ini tidak tersedia untuk latihan.'`. `topic_id` yang disimpan adalah nilai kolom `bab`. Migrasi 0004 melepas FK `tandai_sulit.question_id` untuk mengizinkan soal K6 ditandai.
+
+## Admin soal (Slice 6A)
+
+Endpoint tetap `POST /api/exec` dengan envelope `{action, ...payload}`.
+
+### `admin.questions.list`
+
+- **Peran:** `orang_tua`, `guru`, `pemilik_admin`.
+- **Payload:** `{ token, subjectId?, topicId?, reviewStatus?, cluster? }`
+- **Filter:**
+  - `subjectId`, `topicId`, `reviewStatus` cocok persis.
+  - `cluster` hanya `"erlangga"` atau `"bebas"`; nilai lain `VALIDATION`.
+  - Kolom `cluster` kosong/`NULL` diperlakukan sebagai `"bebas"`.
+- **Return:** `{ questions: [...] }`
+  - Tiap soal mengembalikan field publik.
+  - Kunci hanya untuk `guru` dan `pemilik_admin`:
+    - PG: `answerIndex`
+    - Isian: `answerText`, `alternatives`
+  - `choices` dan `sourceIds` di-parse dari `jsonb` menjadi array.
+  - `ai_metadata` di-unwrap menjadi string.
+- **Urutan:** `ORDER BY id ASC` (penyimpangan deterministik dari GAS).
+
+### `admin.questions.create`
+
+- **Peran:** `orang_tua`, `guru`, `pemilik_admin`.
+- **Payload:** `{ token, question }`
+- **Validasi:** sesuai `validateQuestion_` GAS, kecuali cek duplikat `id` dijalankan di dalam transaksi.
+- **Duplikat id:** `CONFLICT 'id sudah dipakai.'`
+- **Return:** `{ id, version: 1 }`
+- **Audit:** `soal_dibuat` dengan rincian `id (topicId)`.
+
+### `admin.questions.update`
+
+- **Peran:** `guru`, `pemilik_admin`.
+- **Payload:** `{ token, question }`
+- **Wajib:** `question.id` string tidak kosong.
+- **Perilaku:** field yang tidak dikirim dilengkapi dari baris lama, lalu divalidasi.
+- **Return:** `{ id, version: newVersion }`
+- **Error:** `NOT_FOUND 'Soal tidak ditemukan.'`
+- **Audit:** `soal_diubah` dengan rincian `id -> vNEW_VERSION`.
+
+### `admin.import`
+
+- **Peran:** `orang_tua`, `guru`, `pemilik_admin`.
+- **Payload:** `{ token, questions }`
+- **Validasi payload:**
+  - `questions` array minimal 1 soal.
+  - Maksimal `100` soal.
+- **Hasil:** sukses sebagian. Baris valid tetap masuk, baris tidak valid masuk `errors`.
+- **Return:** `{ accepted, rejected, errors }`
+- **Audit:** `soal_diimpor` dengan rincian `diterima X, ditolak Y dari N`.
+
+### `admin.review`
+
+- **Peran:** `guru`, `pemilik_admin`.
+- **Payload:** `{ token, topicId, status, catatan? }`
+- **Topik:** harus ada di `TOPICS`.
+- **Status:** `Belum ditinjau`, `Ditinjau`, `Diedit`.
+- **Upsert:** tabel `tinjauan` tidak punya `UNIQUE(topic_id)`, jadi pakai `SELECT` lalu `INSERT`/`UPDATE`.
+- **Return:** `{ topicId, status }`
+- **Audit:** `tinjauan_topik` dengan rincian `topicId -> status`.
+
+### `admin.pullBank`
+
+- **Peran:** `pemilik_admin` saja.
+- **Payload:** `{ token, mapel }`
+- **Mapel didukung:** `mtk`, `tik`, `bi`, `ipas`, `pp`, `pai`, `pjok`, `seni`, `inggris`.
+- **Keamanan:** URL selalu dibangun dari konstanta `https://raw.githubusercontent.com/dfhstores-design/bank-soal-sd/main/json/kelas-4/<mapel>.json`. Body tidak pernah bisa membawa URL. Host diverifikasi sebelum fetch.
+- **Fetch:** di luar transaksi/lock, timeout 60 detik via `AbortSignal.timeout`.
+- **Dedupe:** lewati soal yang `id` atau stem ternormalisasi sudah ada. Dedupe `id` dari validasi dianggap `sudahAda`, bukan `ditolak`.
+- **Mode:** append-only, tidak pernah `UPDATE`/`DELETE`.
+- **Batas error:** maksimal 20 error dilaporkan.
+- **Batas waktu:** 300 detik; bila terlampaui, berhenti dan `selesai: false`.
+- **Return:** `{ mapel, total, ditambah, sudahAda, ditolak, errors, selesai, sisa }`
+- **Audit:** `soal_ditarik_bank` dengan rincian `mapel: ditambah X, sudah ada Y, ditolak Z dari N`.
+
+### Kode error
+
+| Kode | Makna |
+| --- | --- |
+| `UNAUTHORIZED` | Token tidak valid/kadaluarsa |
+| `FORBIDDEN` | Peran tidak diizinkan |
+| `VALIDATION` | Payload/topik/status/konten soal tidak valid |
+| `CONFLICT` | `id` soal sudah dipakai |
+| `NOT_FOUND` | Soal tidak ditemukan |
+| `INVALID` | Gagal fetch/parse repo bank soal |
+| `BUSY` | Lock timeout |
+| `INTERNAL` | Error tak terduga |
+## Admin akun, audit, wali (Slice 6B)
+
+Endpoint: `POST /api/exec`
+
+Semua action di bawah hanya boleh dipanggil oleh peran `pemilik_admin`.
+
+### admin.accounts.list
+
+Payload:
+
+```json
+{ "token": "string" }
+```
+
+Return:
+
+```json
+{
+  "ok": true,
+  "accounts": [
+    {
+      "username": "string",
+      "peran": "string",
+      "gagal_beruntun": "number",
+      "terkunci_sampai": "string ISO atau ''",
+      "dibuat_oleh": "string atau ''",
+      "dibuat_pada": "string ISO atau ''"
+    }
+  ]
+}
+```
+
+Tidak pernah mengembalikan `password_hash` atau `salt`.
+
+### admin.accounts.create
+
+Payload:
+
+```json
+{
+  "token": "string",
+  "username": "string",
+  "peran": "murid | orang_tua | guru | pemilik_admin",
+  "password": "string"
+}
+```
+
+Return:
+
+```json
+{ "ok": true, "username": "string", "peran": "string" }
+```
+
+### admin.audit.list
+
+Payload:
+
+```json
+{ "token": "string", "limit?": "number" }
+```
+
+Return:
+
+```json
+{
+  "ok": true,
+  "audit": [
+    {
+      "waktu": "string ISO atau ''",
+      "pelaku": "string",
+      "aksi": "string",
+      "rincian": "objek/string/null sesuai jsonb; null menjadi ''"
+    }
+  ]
+}
+```
+
+`limit` default 100, maksimum 200. Urutan terbaru dulu.
+
+### admin.wali.link
+
+Payload:
+
+```json
+{ "token": "string", "pemegang": "string", "murid": "string" }
+```
+
+Return:
+
+```json
+{ "ok": true, "pemegang": "string", "murid": "string", "peran_pemegang": "string" }
+```
+
+### admin.wali.unlink
+
+Payload:
+
+```json
+{ "token": "string", "pemegang": "string", "murid": "string" }
+```
+
+Return:
+
+```json
+{ "ok": true, "pemegang": "string", "murid": "string" }
+```
+
+### admin.wali.list
+
+Payload:
+
+```json
+{ "token": "string", "pemegang?": "string", "murid?": "string" }
+```
+
+Return:
+
+```json
+{
+  "ok": true,
+  "wali": [
+    {
+      "pemegang": "string",
+      "murid": "string",
+      "peran_pemegang": "string",
+      "dibuat_oleh": "string",
+      "dibuat_pada": "string ISO atau ''"
+    }
+  ]
+}
+```
+
+### Kode error
+
+- `UNAUTHORIZED` — sesi tidak valid atau berakhir.
+- `FORBIDDEN` — peran bukan `pemilik_admin`.
+- `VALIDATION` — input tidak valid.
+- `CONFLICT` — username akun sudah dipakai.
+- `NOT_FOUND` — akun atau pemetaan tidak ditemukan.
+- `ALREADY_LINKED` — murid sudah punya pemegang.
+- `BUSY` — server sibuk / lock timeout.
