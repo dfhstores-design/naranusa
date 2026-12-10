@@ -1,7 +1,9 @@
 import type { NextConfig } from "next";
 
+const isVercel = process.env.VERCEL === "1";
+
 const nextConfig: NextConfig = {
-  output: "export",
+  ...(isVercel ? {} : { output: "export" as const }),
   basePath: "/naranusa",
   trailingSlash: true,
   images: { unoptimized: true },
