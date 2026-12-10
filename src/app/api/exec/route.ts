@@ -5,12 +5,13 @@ import { latihanHandlers, type LatihanAction } from '@/lib/server/handlers/latih
 import { latihanK6Handlers, type LatihanK6Action } from '@/lib/server/handlers/latihan-k6';
 import { latihanIntiHandlers, type LatihanIntiAction } from '@/lib/server/handlers/latihan-inti';
 import { tkaHandlers, type TkaAction } from '@/lib/server/handlers/tka';
+import { langgananHandlers, type LanggananAction } from '@/lib/server/handlers/langganan';
 import { tandaiHandlers, type TandaiAction } from '@/lib/server/handlers/tandai';
 import { adminSoalHandlers, type AdminSoalAction } from '@/lib/server/handlers/admin-soal';
 import { adminAkunHandlers, type AdminAkunAction } from '@/lib/server/handlers/admin-akun';
 import { err, type ApiEnvelope } from '@/lib/server/errors';
 
-type Action = AuthAction | LatihanAction | LatihanK6Action | LatihanIntiAction | TkaAction | TandaiAction | AdminSoalAction | AdminAkunAction;
+type Action = AuthAction | LatihanAction | LatihanK6Action | LatihanIntiAction | TkaAction | TandaiAction | AdminSoalAction | AdminAkunAction | LanggananAction;
 
 const handlers: Record<string, (b: Record<string, unknown>) => Promise<ApiEnvelope>> = {
   ...authHandlers,
@@ -21,6 +22,7 @@ const handlers: Record<string, (b: Record<string, unknown>) => Promise<ApiEnvelo
   ...tandaiHandlers,
   ...adminSoalHandlers,
   ...adminAkunHandlers,
+  ...langgananHandlers,
 };
 
 export const runtime = 'nodejs';
