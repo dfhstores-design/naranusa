@@ -128,6 +128,8 @@ if (isProduction) {
     await q(`DELETE FROM stimulus_kelas6 WHERE stimulus_id LIKE '${prefix}%'`);
     await q(`DELETE FROM percobaan WHERE username LIKE '${prefix}%'`);
     await q(`DELETE FROM sesi WHERE username LIKE '${prefix}%'`);
+    await q(`DELETE FROM langganan WHERE username LIKE '${prefix}%'`);
+    await q(`DELETE FROM akses_premium_manual WHERE username LIKE '${prefix}%'`);
     await q(`DELETE FROM akun WHERE username LIKE '${prefix}%'`);
   });
 
@@ -137,6 +139,8 @@ if (isProduction) {
     await q(`DELETE FROM stimulus_kelas6 WHERE stimulus_id LIKE '${prefix}%'`);
     await q(`DELETE FROM percobaan WHERE username LIKE '${prefix}%'`);
     await q(`DELETE FROM sesi WHERE username LIKE '${prefix}%'`);
+    await q(`DELETE FROM langganan WHERE username LIKE '${prefix}%'`);
+    await q(`DELETE FROM akses_premium_manual WHERE username LIKE '${prefix}%'`);
     await q(`DELETE FROM akun WHERE username LIKE '${prefix}%'`);
   });
 

@@ -108,6 +108,8 @@ if (!SKIP_DB) {
         "DELETE FROM daftar_isi_kelas6 WHERE mapel = 'mtk' AND bab LIKE 'Bab Uji%'",
         "DELETE FROM latihan_mode_kelas6 WHERE mapel = 'mtk' AND bab_daftar::text LIKE '%Bab Uji%'",
         "DELETE FROM latihan_mode WHERE mapel = 'matematika' AND mode = 'uts-ganjil' AND topik_id_daftar::text LIKE '%mtk-bilangan%'",
+        "DELETE FROM langganan WHERE username LIKE 'uji-f1-%'",
+        "DELETE FROM akses_premium_manual WHERE username LIKE 'uji-f1-%'",
         "DELETE FROM akun WHERE username LIKE 'uji-f1-%'",
       ]) {
         try { await query(sql); } catch {}
