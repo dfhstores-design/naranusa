@@ -323,3 +323,41 @@ Catatan:
 - Sistem membaca `skor_per_indikator_json` attempt TKA terakhir yang sudah selesai.
 - Dipilih 5 soal dari indikator terlemah secara round-robin dengan fallback acak.
 - Error: `VALIDATION` bila mapel salah atau belum ada attempt TKA selesai, `TKA_BELUM_LENGKAP` bila bank soal TKA kosong.
+
+## Tandai sulit (Slice 5)
+
+Action: `tandai.tambah`, `tandai.hapus`, `tandai.list`.
+
+### Payload
+
+- `tandai.tambah`: `{ token: string, questionId: string }`
+- `tandai.hapus`: `{ token: string, questionId: string }`
+- `tandai.list`: `{ token: string, topicId?: string, questionId?: string, murid?: string }`
+
+### Return
+
+- `tandai.tambah`: `{ ok: true, ditandai: true, sudahAda: boolean }`
+- `tandai.hapus`: `{ ok: true, dihapus: true, questionId: string }`
+- `tandai.list`: `{ ok: true, tandai: Array<{ questionId: string, topicId: string, jumlah: number, murid: string[] }> }`
+
+List `tandai` berisi agregasi per `question_id`, diurutkan berdasarkan `jumlah` DESC lalu `questionId` ASC. Frontend menggabungkan sendiri dengan `admin.questions.list`; list tidak berisi teks soal.
+
+### Peran
+
+- `tandai.tambah`: `murid`
+- `tandai.hapus`: `murid`
+- `tandai.list`: `orang_tua`, `guru`, `pemilik_admin`
+
+### Kode error
+
+- `VALIDATION`: `questionId wajib diisi.`
+- `NOT_FOUND`: `Soal tidak ditemukan.` / `Tanda tidak ditemukan.`
+- `FORBIDDEN`: `Soal ini tidak tersedia untuk latihan.` / `Murid ini bukan tanggungan Anda.` / `Peran Anda tidak boleh melakukan ini.`
+- `UNAUTHORIZED`: `Sesi tidak valid atau sudah berakhir. Masuk lagi.`
+- `BUSY`: `Server sibuk, coba lagi sebentar.`
+
+### Penyimpangan K6 yang disengaja
+
+GAS hanya mencari `Bank_Soal` (K4) sehingga id soal K6 akan `NOT_FOUND`. API baru sengaja lookup dua tahap: K4 dulu (`bank_soal`), lalu K6 (`bank_soal_kelas6`).
+
+Aturan K6: `status` harus `'lolos'`; selain itu `FORBIDDEN 'Soal ini tidak tersedia untuk latihan.'`. `topic_id` yang disimpan adalah nilai kolom `bab`. Migrasi 0004 melepas FK `tandai_sulit.question_id` untuk mengizinkan soal K6 ditandai.
