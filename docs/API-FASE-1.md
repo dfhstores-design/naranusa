@@ -18,6 +18,7 @@ saat ekstraksi). Semua endpoint dijangkau via satu route:
 - `DB_SCHEMA`
 
 `POSTGRES_URL` (disinkronisasi otomatis oleh integrasi Supabase–Vercel, Production) didahulukan; `DATABASE_URL` sebagai fallback (lokal/Preview).
+Catatan: parameter `sslmode` di dalam connection string dihapus oleh kode agar opsi SSL eksplisit yang berlaku (pooler Supabase memakai rantai sertifikat yang tidak diverifikasi).
 
 ## Kode error yang dipakai
 
