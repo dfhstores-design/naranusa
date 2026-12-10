@@ -138,7 +138,7 @@ async function saveAccountFields(client: PoolClient, username: string, fields: A
   await client.query(`UPDATE akun SET ${sets} WHERE username = $1`, params);
 }
 
-async function waliPunyaMurid(client: PoolClient, pemegang: string, murid: string): Promise<boolean> {
+export async function waliPunyaMurid(client: PoolClient, pemegang: string, murid: string): Promise<boolean> {
   const res = await client.query(
     'SELECT 1 FROM wali_murid WHERE pemegang = $1 AND murid = $2 LIMIT 1',
     [pemegang, murid],

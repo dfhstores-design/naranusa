@@ -3,6 +3,7 @@ import { ok, err } from '../errors.ts';
 import type { ApiEnvelope } from '../errors.ts';
 import { query, withTransaction } from '../db.ts';
 import { requireAuth } from '../auth.ts';
+import { butuhPremium } from '../premium.ts';
 import type { PoolClient } from 'pg';
 import {
   isianJawabanBenar,
@@ -1086,6 +1087,16 @@ async function latihanGetPaket(body: Body): Promise<ApiEnvelope> {
   if (!authResult.ok) return err(authResult.code, authResult.message);
   const username = authResult.ctx.session.username;
 
+  const gate = await withTransaction(async (client) =>
+    butuhPremium(client, username, 'K6'),
+  );
+  if (!gate.boleh) {
+    return err(
+      'PREMIUM_REQUIRED',
+      'Fitur ini berbayar untuk Kelas 6. Masa trial 7 hari kamu sudah habis \u2014 minta wali untuk berlangganan.',
+    );
+  }
+
   const mapel = body.mapel;
   if (mapel !== 'mtk' && mapel !== 'bi') {
     return err('VALIDATION', 'mapel harus "mtk" atau "bi".');
@@ -1214,6 +1225,16 @@ async function latihanSubmit(body: Body): Promise<ApiEnvelope> {
   const authResult = await requireAuth(body, ['murid']);
   if (!authResult.ok) return err(authResult.code, authResult.message);
   const username = authResult.ctx.session.username;
+
+  const gate = await withTransaction(async (client) =>
+    butuhPremium(client, username, 'K6'),
+  );
+  if (!gate.boleh) {
+    return err(
+      'PREMIUM_REQUIRED',
+      'Fitur ini berbayar untuk Kelas 6. Masa trial 7 hari kamu sudah habis \u2014 minta wali untuk berlangganan.',
+    );
+  }
 
   const attemptId = body.attemptId;
   if (typeof attemptId !== 'string' || !attemptId) {

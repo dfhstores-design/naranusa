@@ -1,6 +1,7 @@
 import { err, ok, type ApiEnvelope } from '../errors.ts';
 import { query, withTransaction } from '../db.ts';
 import { requireAuth } from '../auth.ts';
+import { butuhPremium } from '../premium.ts';
 import { shuffleArray } from './latihan.ts';
 import {
   tkaSusunPaket_,
@@ -185,6 +186,18 @@ export const tkaHandlers: Record<TkaAction, (body: Body) => Promise<ApiEnvelope>
     if (!auth.ok) return err(auth.code, auth.message);
     const username = auth.ctx.session.username;
 
+    const gate = await withTransaction(async (client) =>
+      butuhPremium(client, username, 'K6', { tka: true }),
+    );
+    if (!gate.boleh) {
+      return err(
+        'PREMIUM_REQUIRED',
+        gate.info.status === 'habis'
+          ? 'TKA butuh paket K6+TKA. Masa trial 7 hari kamu sudah habis \u2014 minta wali untuk berlangganan.'
+          : 'TKA butuh paket K6+TKA. Minta wali untuk upgrade (selisih Rp25.000).',
+      );
+    }
+
     const mapel = stringFromBody(body, 'mapel');
     if (mapel !== 'bi' && mapel !== 'mtk') {
       return err('VALIDATION', 'mapel harus "bi" atau "mtk".');
@@ -227,6 +240,18 @@ export const tkaHandlers: Record<TkaAction, (body: Body) => Promise<ApiEnvelope>
     const auth = await requireAuth(body, ['murid']);
     if (!auth.ok) return err(auth.code, auth.message);
     const username = auth.ctx.session.username;
+
+    const gate = await withTransaction(async (client) =>
+      butuhPremium(client, username, 'K6', { tka: true }),
+    );
+    if (!gate.boleh) {
+      return err(
+        'PREMIUM_REQUIRED',
+        gate.info.status === 'habis'
+          ? 'TKA butuh paket K6+TKA. Masa trial 7 hari kamu sudah habis \u2014 minta wali untuk berlangganan.'
+          : 'TKA butuh paket K6+TKA. Minta wali untuk upgrade (selisih Rp25.000).',
+      );
+    }
 
     const attemptId = stringFromBody(body, 'attemptId');
     if (!attemptId) return err('VALIDATION', 'attemptId wajib diisi.');
@@ -330,6 +355,18 @@ export const tkaHandlers: Record<TkaAction, (body: Body) => Promise<ApiEnvelope>
     const auth = await requireAuth(body, ['murid']);
     if (!auth.ok) return err(auth.code, auth.message);
     const username = auth.ctx.session.username;
+
+    const gate = await withTransaction(async (client) =>
+      butuhPremium(client, username, 'K6', { tka: true }),
+    );
+    if (!gate.boleh) {
+      return err(
+        'PREMIUM_REQUIRED',
+        gate.info.status === 'habis'
+          ? 'TKA butuh paket K6+TKA. Masa trial 7 hari kamu sudah habis \u2014 minta wali untuk berlangganan.'
+          : 'TKA butuh paket K6+TKA. Minta wali untuk upgrade (selisih Rp25.000).',
+      );
+    }
 
     const mapel = stringFromBody(body, 'mapel');
     if (mapel !== 'bi' && mapel !== 'mtk') {
