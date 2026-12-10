@@ -590,3 +590,88 @@ Return:
 - `NOT_FOUND` — akun atau pemetaan tidak ditemukan.
 - `ALREADY_LINKED` — murid sudah punya pemegang.
 - `BUSY` — server sibuk / lock timeout.
+
+## Gating langganan (Slice Gating)
+
+### Pemetaan GRATIS vs BERBAYAR
+
+| Action | Jenjang gating | Status |
+|---|---|---|
+| `latihan.getPaketK4` | K4 | BERBAYAR |
+| `latihan.kumpulK4`, `latihan.kumpul` | K4 | BERBAYAR |
+| `latihan.getPaket` | K6 | BERBAYAR |
+| `latihan.submit` | K6 | BERBAYAR |
+| `tka.getPackage`, `tka.submit`, `tka.followUp` | K6 + flag TKA | BERBAYAR |
+| `latihan.getTopikK4`, `latihan.getTopik` | — | GRATIS |
+| `subjects.list`, `topics.list`, `questions.forTopic`, `answers.submit`, `progress.get` | — | GRATIS |
+| `tandai.tambah`, `tandai.hapus`, `tandai.list` | — | GRATIS |
+| `auth.*`, `me.*`, `akun.setNamaTampilan` | — | GRATIS |
+| `admin.*` | — | GRATIS dari gating |
+
+### Cara kerja trial auto-start + tenggang
+
+- Trial 7 hari mulai saat anak pertama kali membuka fitur berbayar.
+- Trial 1x per anak per jenjang.
+- Masa tenggang 3 hari setelah langganan habis: akses penuh + spanduk peringatan.
+- Status tersimpan hanyalah cache; status asli dihitung dari tanggal oleh `premium.ts`.
+
+### Endpoint langganan
+
+#### `langganan.status`
+
+Peran: `murid`, `orang_tua`, `pemilik_admin`.
+
+Return:
+`ok({ username, langganan: [{ jenjang, status, premium, via, tka, dalam_tenggang, peringatan, trial_tersisa_hari, habis_pada }, ...] })`
+
+#### `admin.langganan.aktifkan`
+
+Peran: `pemilik_admin`.
+
+Parameter:
+`{ token, username, jenjang, paket: 'standar' | 'k6_tka', durasi_hari: 30 | 90, upgrade?: boolean }`
+
+Return:
+`ok({ username, jenjang, tka, mulai_pada, habis_pada, status: 'aktif' })`
+
+#### `admin.langganan.beriManual`
+
+Peran: `pemilik_admin`.
+
+Parameter:
+`{ token, username, jenjang, tka?: boolean, berlaku_sampai?: string | null, alasan?: string }`
+
+Return:
+`ok({ username, jenjang, tka, berlaku_sampai, aktif: true })`
+
+#### `admin.langganan.cabutManual`
+
+Peran: `pemilik_admin`.
+
+Parameter:
+`{ token, username, jenjang }`
+
+Return:
+`ok({ username, jenjang, aktif: false })`
+
+### Nama audit
+
+- `trial_mulai`
+- `langganan_diaktifkan`
+- `langganan_upgrade_tka`
+- `premium_manual_diberi`
+- `premium_manual_dicabut`
+
+### Harga sebagai konfigurasi
+
+Harga TIDAK ditulis sebagai literal di SQL/TypeScript.
+
+Nama env yang disarankan:
+- `HARGA_RP_STANDAR_30_HARI`
+- `HARGA_RP_K6_TKA_30_HARI`
+- `HARGA_RP_STANDAR_90_HARI`
+- `HARGA_RP_K6_TKA_90_HARI`
+
+### Keputusan pemilik aplikasi
+
+- Trial K6 mencakup TKA (dikonfirmasi Andri 10 Des 2026).
