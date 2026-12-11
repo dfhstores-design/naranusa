@@ -118,7 +118,7 @@ dbTest('admin.accounts.create memvalidasi dan membuat akun', async () => {
     token: admin.token,
     username: murid,
     peran: 'murid',
-    password: 'K7m2pQ',
+    password: 'K7m2pQ!',
   });
   assert.equal(res.ok, true);
   assert.equal(res.username, murid);
@@ -128,7 +128,7 @@ dbTest('admin.accounts.create memvalidasi dan membuat akun', async () => {
     token: admin.token,
     username: guru,
     peran: 'guru',
-    password: 'K7m2pQ9x',
+    password: 'K7m2pQ9x!',
   });
   assert.equal(res.ok, true);
   assert.equal(res.username, guru);
@@ -142,7 +142,7 @@ dbTest('admin.accounts.create memvalidasi dan membuat akun', async () => {
   });
   assert.equal(res.ok, false);
   assert.equal(res.error.code, 'VALIDATION');
-  assert.equal(res.error.message, 'Password harus tepat 6 karakter untuk peran murid.');
+  assert.equal(res.error.message, 'Password minimal 6 karakter, harus ada angka, huruf, dan simbol, tanpa spasi. Tidak ada batas maksimal. Contoh: Kucing-2026!');
 
   for (const weak of ['123456', 'aaaaaa', 'abcdef']) {
     const r = await adminAkunHandlers['admin.accounts.create']({
@@ -153,14 +153,14 @@ dbTest('admin.accounts.create memvalidasi dan membuat akun', async () => {
     });
     assert.equal(r.ok, false);
     assert.equal(r.error.code, 'VALIDATION');
-    assert.equal(r.error.message, 'Password harus tepat 6 karakter untuk peran murid.');
+    assert.equal(r.error.message, 'Password minimal 6 karakter, harus ada angka, huruf, dan simbol, tanpa spasi. Tidak ada batas maksimal. Contoh: Kucing-2026!');
   }
 
   res = await adminAkunHandlers['admin.accounts.create']({
     token: admin.token,
     username: 'xyz',
     peran: 'murid',
-    password: 'K7m2pQ',
+    password: 'K7m2pQ!',
   });
   assert.equal(res.ok, false);
   assert.equal(res.error.code, 'VALIDATION');
@@ -170,7 +170,7 @@ dbTest('admin.accounts.create memvalidasi dan membuat akun', async () => {
     token: admin.token,
     username: `${CREATE_PREFIX}badrole`,
     peran: 'admin',
-    password: 'K7m2pQ9x',
+    password: 'K7m2pQ9x!',
   });
   assert.equal(res.ok, false);
   assert.equal(res.error.code, 'VALIDATION');
@@ -180,7 +180,7 @@ dbTest('admin.accounts.create memvalidasi dan membuat akun', async () => {
     token: admin.token,
     username: murid,
     peran: 'murid',
-    password: 'K7m2pQ',
+    password: 'K7m2pQ!',
   });
   assert.equal(res.ok, false);
   assert.equal(res.error.code, 'CONFLICT');

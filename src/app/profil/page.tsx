@@ -115,11 +115,6 @@ function ProfileContent() {
       setNameMessage("Nama tampilan tidak boleh kosong.");
       return;
     }
-    if (trimmed.length > 24) {
-      setNameOk(false);
-      setNameMessage("Nama tampilan maksimal 24 karakter.");
-      return;
-    }
     const token = readSessionToken();
     if (!token) {
       setNameOk(false);
@@ -181,7 +176,6 @@ function ProfileContent() {
         <input
           type="text"
           value={nameInput}
-          maxLength={24}
           placeholder="Nama yang tampil di profilmu"
           aria-label="Nama tampilan"
           disabled={savingName}

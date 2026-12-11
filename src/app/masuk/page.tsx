@@ -9,7 +9,7 @@ import "@fontsource-variable/nunito";
 import { CharacterArt } from "@/components/character-art";
 import { SceneBanner } from "@/components/scene-banner";
 import "@/components/mockup.css";
-import { ApiError, gasAction } from "@/lib/api";
+import { gasAction } from "@/lib/api";
 import { saveSessionToken } from "@/lib/session";
 
 type LoginResponse = { ok: true; token: string; username: string; peran: string };
@@ -31,11 +31,10 @@ export default function SignInPage() {
       saveSessionToken(result.token);
       router.replace(result.peran === "murid" ? "/" : "/admin");
     } catch (error) {
-      if (error instanceof ApiError && error.code === "UNAUTHORIZED") {
-        setMessage("Username atau password salah.");
-      } else {
-        setMessage(error instanceof Error ? error.message : "Tidak bisa masuk sekarang. Coba lagi.");
-      }
+      // Pesan server ditampilkan apa adanya: login gagal biasa memakai
+      // "Username atau password salah.", sedangkan akun wali yang emailnya
+      // belum terverifikasi memakai pesan yang mengarah ke verifikasi (C5).
+      setMessage(error instanceof Error ? error.message : "Tidak bisa masuk sekarang. Coba lagi.");
     } finally {
       setBusy(false);
     }
@@ -66,7 +65,9 @@ export default function SignInPage() {
             {message && <p className="notice" role="alert">{message}</p>}
             <button type="submit" className="button primary full" disabled={busy}>{busy ? "Sedang memeriksa…" : <>Masuk <ArrowRight size={19} aria-hidden="true" /></>}</button>
           </form>
-          <p className="privacy-note">Lupa kata sandi? Minta bantuan guru atau wali untuk meresetnya.</p>
+          <p className="privacy-note">Lupa kata sandi? <Link href="/lupa-password/">Minta tautan reset lewat email</Link>.</p>
+          <p className="privacy-note">Belum punya akun? <Link href="/daftar/">Daftar sebagai wali</Link>.</p>
+          <p className="privacy-note"><Link href="/privasi/">Kebijakan Privasi</Link> · <Link href="/syarat/">Syarat dan Ketentuan</Link></p>
           <div className="login-roles" aria-label="Satu halaman masuk untuk semua peran"><span>Murid</span><span>Guru</span><span>Wali</span></div>
           <p className="login-role-note">Satu layar masuk untuk semua. Setelah masuk, tampilan menyesuaikan peran.</p>
         </div>
