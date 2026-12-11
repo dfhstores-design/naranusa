@@ -3,7 +3,7 @@ process.env.NARANUSA_PEPPER = 'PEPPER-UJI';
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { randomBytes } from 'node:crypto';
-import { query } from '../src/lib/server/db.ts';
+import { query, withTransaction } from '../src/lib/server/db.ts';
 import { hashPasswordBaru } from '../src/lib/server/auth.ts';
 import { authLogin } from '../src/lib/server/handlers/auth.ts';
 import { latihanHandlers } from '../src/lib/server/handlers/latihan.ts';
@@ -15,6 +15,8 @@ import {
   TRIAL_HARI,
   TENGGANG_HARI,
   perluPremiumLatihan,
+  fiturBerbayarLatihan,
+  butuhPremium,
 } from '../src/lib/server/premium.ts';
 
 const DB_SCHEMA = process.env.DB_SCHEMA || 'naranusa_staging';
@@ -42,6 +44,16 @@ async function cleanDatabase() {
   }
 }
 
+async function aturSwitch(kunci, nilai, pelaku = 'sistem') {
+  await query(
+    `INSERT INTO pengaturan (kunci, nilai, diperbarui_oleh, diperbarui_pada)
+     VALUES ($1, $2::jsonb, $3, now())
+     ON CONFLICT (kunci) DO UPDATE SET nilai = EXCLUDED.nilai,
+       diperbarui_oleh = EXCLUDED.diperbarui_oleh, diperbarui_pada = now()`,
+    [kunci, JSON.stringify(nilai), pelaku],
+  );
+}
+
 async function buatAkun(username, peran = 'murid') {
   // hashPasswordBaru mengembalikan string hash (bukan objek); salt '' untuk bcrypt.
   const password_hash = hashPasswordBaru(PASSWORD);
@@ -57,11 +69,21 @@ async function buatAkun(username, peran = 'murid') {
 }
 
 before(async () => {
-  if (!SKIP_DB) await cleanDatabase();
+  if (!SKIP_DB) {
+    await cleanDatabase();
+    for (const kunci of ['switch_custom', 'switch_uts', 'switch_uas', 'switch_tka']) {
+      await aturSwitch(kunci, true);
+    }
+  }
 });
 
 after(async () => {
-  if (!SKIP_DB) await cleanDatabase();
+  if (!SKIP_DB) {
+    await cleanDatabase();
+    for (const kunci of ['switch_custom', 'switch_uts', 'switch_uas', 'switch_tka']) {
+      await aturSwitch(kunci, false);
+    }
+  }
 });
 
 // =============================================================================
@@ -154,6 +176,15 @@ test('perluPremiumLatihan: aturan preset dan campur bab', () => {
   assert.equal(perluPremiumLatihan('perbab', 2), true);
   assert.equal(perluPremiumLatihan('', 1), false);
   assert.equal(perluPremiumLatihan('', 2), true);
+});
+
+test('fiturBerbayarLatihan: memetakan mode ke fitur', () => {
+  assert.equal(fiturBerbayarLatihan('uts-ganjil', 1), 'uts');
+  assert.equal(fiturBerbayarLatihan('uas-genap', 3), 'uas');
+  assert.equal(fiturBerbayarLatihan('perbab', 2), 'custom');
+  assert.equal(fiturBerbayarLatihan('', 1), null);
+  assert.equal(fiturBerbayarLatihan('per-bab', 1), null);
+  assert.equal(fiturBerbayarLatihan('ph-1', 1), 'custom');
 });
 
 // =============================================================================
@@ -535,4 +566,47 @@ dbTest('jalur gratis satu topik tidak membuat baris langganan', async () => {
     [murid],
   );
   assert.equal(Number(row.rows[0].count), 0);
+});
+
+dbTest('switch mati: fitur berbayar gratis dan trial tidak terbakar', async () => {
+  const murid = `${prefix}-switch-mati`;
+  await buatAkun(murid, 'murid');
+
+  await aturSwitch('switch_custom', false);
+  try {
+    const hasil = await withTransaction((client) =>
+      butuhPremium(client, murid, 'K4', { fitur: 'custom' }),
+    );
+    assert.equal(hasil.boleh, true);
+    assert.equal(hasil.trial_dimulai, false);
+
+    const row = await query(
+      `SELECT count(*) FROM langganan WHERE username = $1 AND jenjang = 'K4'`,
+      [murid],
+    );
+    assert.equal(Number(row.rows[0].count), 0);
+  } finally {
+    await aturSwitch('switch_custom', true);
+  }
+});
+
+dbTest('admin.pengaturan.ubah menolak kunci di luar whitelist', async () => {
+  const admin = `${prefix}-admin-pengaturan`;
+  const token = await buatAkun(admin, 'pemilik_admin');
+
+  const resKunci = await langgananHandlers['admin.pengaturan.ubah']({
+    token,
+    kunci: 'harga_custom',
+    nilai: true,
+  });
+  assert.equal(resKunci.ok, false);
+  assert.equal(resKunci.error?.code, 'VALIDATION');
+
+  const resNilai = await langgananHandlers['admin.pengaturan.ubah']({
+    token,
+    kunci: 'switch_custom',
+    nilai: 'true',
+  });
+  assert.equal(resNilai.ok, false);
+  assert.equal(resNilai.error?.code, 'VALIDATION');
 });
