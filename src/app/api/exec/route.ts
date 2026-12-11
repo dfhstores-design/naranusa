@@ -27,23 +27,51 @@ const handlers: Record<string, (b: Record<string, unknown>) => Promise<ApiEnvelo
 
 export const runtime = 'nodejs';
 
+// CORS: frontend masih di GitHub Pages (dfhstores-design.github.io) selama
+// migrasi/cutover/stabilisasi, sedangkan API ini di Vercel — tanpa header
+// ini browser memblokir respons (fetch mode cors) dan semua panggilan API
+// gagal NETWORK. Ditemukan saat cutover 11 Des 2026 (POST curl kembali
+// 200 tanpa Access-Control-Allow-Origin). Allowlist ketat, tanpa refleksi
+// origin sembarang; tanpa credentials (token sesi dikirim di body).
+const CORS_ORIGINS = new Set([
+  "https://dfhstores-design.github.io",
+  "https://nara-nusa.vercel.app",
+  "https://naranusa-eight.vercel.app",
+]);
+
+function corsHeaders(req: Request): Record<string, string> {
+  const origin = req.headers.get("origin") ?? "";
+  if (!CORS_ORIGINS.has(origin)) return {};
+  return {
+    "Access-Control-Allow-Origin": origin,
+    "Access-Control-Allow-Methods": "POST, OPTIONS",
+    "Access-Control-Allow-Headers": "Content-Type",
+    "Vary": "Origin",
+  };
+}
+
+export async function OPTIONS(req: Request): Promise<Response> {
+  return new Response(null, { status: 204, headers: corsHeaders(req) });
+}
+
 export async function POST(req: Request): Promise<Response> {
+  const cors = corsHeaders(req);
   let body: Record<string, unknown>;
   try {
     body = await req.json();
   } catch {
-    return NextResponse.json(err('BAD_REQUEST', 'Badan permintaan bukan JSON yang valid.'));
+    return NextResponse.json(err('BAD_REQUEST', 'Badan permintaan bukan JSON yang valid.'), { headers: cors });
   }
   const action = typeof body?.action === 'string' ? body.action : '';
   const handler = handlers[action as Action];
   if (!handler) {
-    return NextResponse.json(err('BAD_REQUEST', 'action tidak dikenal.'));
+    return NextResponse.json(err('BAD_REQUEST', 'action tidak dikenal.'), { headers: cors });
   }
   try {
     const hasil = await handler(body);
-    return NextResponse.json(hasil);
+    return NextResponse.json(hasil, { headers: cors });
   } catch (e) {
     console.error('api/exec', action, e instanceof Error ? e.message : String(e));
-    return NextResponse.json(err('INTERNAL', 'Terjadi kesalahan di server. Coba lagi.'));
+    return NextResponse.json(err('INTERNAL', 'Terjadi kesalahan di server. Coba lagi.'), { headers: cors });
   }
 }
