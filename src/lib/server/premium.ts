@@ -353,3 +353,12 @@ export async function butuhPremium(
 
   return { boleh, info, trial_dimulai: trialDimulai };
 }
+
+export function perluPremiumLatihan(mode: string, jumlahBabTopik: number): boolean {
+  // Batas gratis/berbayar: satu bab/topik gratis; campur lebih dari satu bab/topik berbayar.
+  // Preset UTS/UAS berbayar; mode ''/'per-bab'/'perbab' (jalur gratis
+  // per-bab; frontend K6 mengirim 'perbab') tidak memulai trial.
+  if (mode !== '' && mode !== 'per-bab' && mode !== 'perbab') return true;
+  if (jumlahBabTopik > 1) return true;
+  return false;
+}
