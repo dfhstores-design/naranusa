@@ -1,0 +1,9 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "crons": [
+    {
+      "path": "/naranusa/api/cron/pengingat-langganan/",
+      "schedule": "0 1 * * *"
+    }
+  ]
+}
