@@ -6,7 +6,7 @@ import {
   normalizeUsername,
   validUsername,
   validUsernameForRole,
-  passwordLenForRole,
+  passwordRuleMessage,
   validPasswordForRole,
   auditTx,
   isBusyError,
@@ -97,7 +97,7 @@ async function adminAccountCreate(body: Record<string, unknown>): Promise<ApiEnv
   if (ROLES.indexOf(peran) < 0) return err('VALIDATION', 'peran tidak valid.');
 
   if (!validPasswordForRole(password, peran, username)) {
-    return err('VALIDATION', 'Password harus tepat ' + passwordLenForRole(peran) + ' karakter untuk peran ' + peran + '.');
+    return err('VALIDATION', passwordRuleMessage(peran));
   }
 
   try {

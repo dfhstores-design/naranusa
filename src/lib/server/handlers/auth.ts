@@ -16,13 +16,20 @@ import {
   catatAudit,
   createSession,
   deleteSession,
+  generateToken,
   getAkun,
   hashPasswordBaru,
+  hashToken,
   requireAuth,
   verifyPassword,
   withTransaction,
 } from '../auth.ts';
 import { err, ok, type ApiEnvelope } from '../errors.ts';
+import {
+  EMAIL_PROVIDER_BELUM_DIKONFIGURASI,
+  buatTautanReset,
+  getEmailProvider,
+} from '../email.ts';
 
 type Body = Record<string, unknown>;
 
@@ -53,14 +60,24 @@ export function validUsernameForRole(u: string, peran: string): boolean {
   return validUsername(u);
 }
 
+/** Panjang MINIMAL password per peran. Tidak ada batas maksimal. (Slice 2A, C1) */
 export function passwordLenForRole(role: string): number {
   return role === 'murid' ? 6 : 8;
 }
 
+/**
+ * Aturan password Slice 2A (C1): minimal 6 (murid) / 8 (wali) karakter,
+ * TANPA batas maksimal, harus ada angka + huruf + simbol, tanpa spasi.
+ * Aturan lama yang tetap: tolak password umum, semua karakter sama,
+ * digit/huruf berurutan naik/turun, dan sama dengan username.
+ */
 export function validPasswordForRole(pw: unknown, role: string, username?: string): boolean {
   if (typeof pw !== 'string') return false;
-  if (pw.length !== passwordLenForRole(role)) return false;
+  if (pw.length < passwordLenForRole(role)) return false;
   if (/\s/.test(pw)) return false;
+  if (!/[0-9]/.test(pw)) return false;
+  if (!/[A-Za-z]/.test(pw)) return false;
+  if (!/[^A-Za-z0-9\s]/.test(pw)) return false;
   const lower = pw.toLowerCase();
   const common = [
     '123456', '654321', '111111', '000000', '123123', 'abc123', 'qwerty', 'password',
@@ -98,6 +115,38 @@ export function validPasswordForRole(pw: unknown, role: string, username?: strin
   return true;
 }
 
+/** Pesan aturan password lengkap untuk peran yang bersangkutan. (Slice 2A, C1) */
+export function passwordRuleMessage(role: string): string {
+  const min = passwordLenForRole(role);
+  return `Password minimal ${min} karakter, harus ada angka, huruf, dan simbol, tanpa spasi. Tidak ada batas maksimal. Contoh: Kucing-2026!`;
+}
+
+export function normalizeEmail(email: unknown): string {
+  if (typeof email !== 'string') return '';
+  return email.trim().toLowerCase();
+}
+
+export function validEmail(email: unknown): boolean {
+  const e = normalizeEmail(email);
+  if (e.length < 5 || e.length > 254) return false;
+  if (/\s/.test(e)) return false;
+  const parts = e.split('@');
+  if (parts.length !== 2) return false;
+  const [lokal, domain] = parts;
+  if (lokal.length < 1 || lokal.length > 64) return false;
+  if (lokal.includes('..')) return false;
+  if (!domain.includes('.')) return false;
+  if (domain.startsWith('.') || domain.endsWith('.')) return false;
+  if (domain.includes('..')) return false;
+  return true;
+}
+
+/** Nama tampilan: minimal 1 karakter setelah trim, TANPA batas maksimal. (Slice 2A, C1) */
+export function validNamaTampilan(nama: unknown): boolean {
+  if (typeof nama !== 'string') return false;
+  return nama.trim().length >= 1;
+}
+
 interface AkunRow {
   username: string;
   peran: Peran;
@@ -110,11 +159,14 @@ interface AkunRow {
   dibuat_pada: Date | string | null;
   nama_tampilan: string | null;
   karakter: string | null;
+  email: string | null;
+  email_terverifikasi: boolean | null;
 }
 
 const AKUN_COLS =
   'username, peran, password_hash, salt, hash_ver, gagal_beruntun, ' +
-  'terkunci_sampai, dibuat_oleh, dibuat_pada, nama_tampilan, karakter';
+  'terkunci_sampai, dibuat_oleh, dibuat_pada, nama_tampilan, karakter, ' +
+  'email, email_terverifikasi';
 
 async function getAccountForUpdate(client: PoolClient, username: string): Promise<AkunRow | null> {
   const res = await client.query<AkunRow>(
@@ -127,7 +179,16 @@ async function getAccountForUpdate(client: PoolClient, username: string): Promis
 }
 
 type AkunUpdate = Partial<
-  Pick<AkunRow, 'password_hash' | 'salt' | 'gagal_beruntun' | 'terkunci_sampai' | 'nama_tampilan' | 'karakter'>
+  Pick<
+    AkunRow,
+    | 'password_hash'
+    | 'salt'
+    | 'hash_ver'
+    | 'gagal_beruntun'
+    | 'terkunci_sampai'
+    | 'nama_tampilan'
+    | 'karakter'
+  >
 >;
 
 async function saveAccountFields(client: PoolClient, username: string, fields: AkunUpdate): Promise<void> {
@@ -224,6 +285,7 @@ export async function authLogin(body: Body): Promise<ApiEnvelope> {
     | { kind: 'unknown' }
     | { kind: 'locked' }
     | { kind: 'wrong'; fails: number }
+    | { kind: 'belum-terverifikasi' }
     | { kind: 'ok'; username: string; peran: Peran };
   let outcome: Outcome;
   try {
@@ -245,6 +307,12 @@ export async function authLogin(body: Body): Promise<ApiEnvelope> {
           terkunci_sampai: fails >= MAX_FAILS ? new Date(Date.now() + LOCK_MINUTES * 60 * 1000) : null,
         });
         return { kind: 'wrong', fails } as const;
+      }
+
+      // Slice 2A (C5): akun wali yang emailnya belum terverifikasi tidak
+      // boleh masuk — tanpa sesi. Akun lama (email NULL) tidak kena aturan ini.
+      if (acc.email !== null && acc.email !== '' && !acc.email_terverifikasi) {
+        return { kind: 'belum-terverifikasi' } as const;
       }
 
       // Sukses: reset penghitung + migrasi transparan legacy -> bcrypt.
@@ -286,6 +354,10 @@ export async function authLogin(body: Body): Promise<ApiEnvelope> {
       await catatAudit(username, 'login_gagal', `password salah (${outcome.fails}/${MAX_FAILS})`);
     }
     return err('UNAUTHORIZED', LOGIN_FAIL_MSG);
+  }
+  if (outcome.kind === 'belum-terverifikasi') {
+    await catatAudit(username, 'login_gagal', 'email belum terverifikasi');
+    return err('UNAUTHORIZED', 'Email belum terverifikasi. Cek email Anda atau minta tautan baru.');
   }
   const token = await createSession(outcome.username);
   await catatAudit(outcome.username, 'login_ok', `peran ${outcome.peran}`);
@@ -363,10 +435,7 @@ export async function authResetPassword(body: Body, ctx?: AuthContext): Promise<
     return err('FORBIDDEN', 'Anda tidak berwenang mereset password ini.');
   }
   if (outcome.kind === 'badpassword') {
-    return err(
-      'VALIDATION',
-      `Password baru harus tepat ${passwordLenForRole(outcome.peran)} karakter untuk peran ${outcome.peran}.`,
-    );
+    return err('VALIDATION', passwordRuleMessage(outcome.peran));
   }
   return ok({ username: target });
 }
@@ -469,13 +538,10 @@ export async function meSetNamaTampilan(body: Body, ctx?: AuthContext): Promise<
   if ('error' in rt) return rt.error;
   const target = rt.target;
 
-  if (typeof body.nama_tampilan !== 'string') {
-    return err('VALIDATION', 'nama_tampilan harus string 1–24 karakter.');
+  if (!validNamaTampilan(body.nama_tampilan)) {
+    return err('VALIDATION', 'Nama tampilan wajib diisi (tanpa batas maksimal karakter).');
   }
-  const nama = body.nama_tampilan.trim();
-  if (nama.length < 1 || nama.length > 24) {
-    return err('VALIDATION', 'nama_tampilan harus 1–24 karakter.');
-  }
+  const nama = (body.nama_tampilan as string).trim();
 
   type Outcome =
     | { kind: 'notfound' }
@@ -532,13 +598,10 @@ export async function akunSetNamaTampilan(body: Body, ctx?: AuthContext): Promis
   const selfUsername = ctx.session.username;
   const target = normalizeUsername(body.username);
   if (!target) return err('VALIDATION', 'username wajib diisi.');
-  if (typeof body.nama_tampilan !== 'string') {
-    return err('VALIDATION', 'nama_tampilan harus string 1–24 karakter.');
+  if (!validNamaTampilan(body.nama_tampilan)) {
+    return err('VALIDATION', 'Nama tampilan wajib diisi (tanpa batas maksimal karakter).');
   }
-  const nama = body.nama_tampilan.trim();
-  if (nama.length < 1 || nama.length > 24) {
-    return err('VALIDATION', 'nama_tampilan harus 1–24 karakter.');
-  }
+  const nama = (body.nama_tampilan as string).trim();
 
   type Outcome =
     | { kind: 'notfound' }
@@ -577,12 +640,218 @@ export async function akunSetNamaTampilan(body: Body, ctx?: AuthContext): Promis
 }
 
 // ============================================================
+// Slice 2A: rate limit + token email + reset via token
+// ============================================================
+
+/** Dilempar cekBatasLaju bila jumlah pemakaian dalam jendela sudah mencapai batas. */
+export class BatasLajuError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'BatasLajuError';
+  }
+}
+
+/**
+ * Rate limit berbasis tabel batas_laju. Hitung baris (kunci, aksi) dalam
+ * jendela; bila jumlah >= maks, lempar BatasLajuError(pesan); bila belum,
+ * INSERT satu baris dan kembalikan. Dipanggil di DALAM transaksi pemakai.
+ */
+export async function cekBatasLaju(
+  client: PoolClient,
+  kunci: string,
+  aksi: string,
+  maks: number,
+  jendelaMs: number,
+  pesan: string,
+): Promise<void> {
+  const sejak = new Date(Date.now() - jendelaMs);
+  const res = await client.query<{ jumlah: string }>(
+    'SELECT COUNT(*)::text AS jumlah FROM batas_laju WHERE kunci = $1 AND aksi = $2 AND dibuat_pada > $3',
+    [kunci, aksi, sejak],
+  );
+  const jumlah = Number(res.rows[0]?.jumlah ?? 0);
+  if (jumlah >= maks) throw new BatasLajuError(pesan);
+  await client.query(
+    'INSERT INTO batas_laju (kunci, aksi, dibuat_pada) VALUES ($1, $2, NOW())',
+    [kunci, aksi],
+  );
+}
+
+/**
+ * Buat token email baru (tujuan 'verifikasi' | 'reset_password'):
+ * invalidasi token lama yang belum dipakai untuk (username, tujuan),
+ * INSERT token baru (token_hash = hashToken, berlaku 1 jam).
+ * Mengembalikan token PLAINTEXT — hanya sekali ini; jangan simpan atau
+ * catat plaintext di mana pun.
+ */
+export async function buatTokenEmail(
+  client: PoolClient,
+  p: { username: string; email: string; tujuan: 'verifikasi' | 'reset_password' },
+): Promise<string> {
+  const token = generateToken();
+  const tokenHash = hashToken(token);
+  await client.query(
+    'UPDATE token_email SET dipakai_pada = NOW() WHERE username = $1 AND tujuan = $2 AND dipakai_pada IS NULL',
+    [p.username, p.tujuan],
+  );
+  await client.query(
+    "INSERT INTO token_email (username, email, tujuan, token_hash, berlaku_sampai, dibuat_pada) " +
+      "VALUES ($1, $2, $3, $4, NOW() + INTERVAL '1 hour', NOW())",
+    [p.username, p.email, p.tujuan, tokenHash],
+  );
+  return token;
+}
+
+/**
+ * Validasi + pakai token: hash token kiriman, cari baris token_email dengan
+ * tujuan yang sama, dipakai_pada IS NULL, berlaku_sampai > NOW().
+ * Bila ketemu: set dipakai_pada = NOW() dan kembalikan { username, email }.
+ * Bila tidak ketemu: kembalikan null.
+ */
+export async function pakaiTokenEmail(
+  client: PoolClient,
+  token: string,
+  tujuan: 'verifikasi' | 'reset_password',
+): Promise<{ username: string; email: string } | null> {
+  if (!token || typeof token !== 'string') return null;
+  const tokenHash = hashToken(token);
+  const res = await client.query<{ id: string; username: string; email: string }>(
+    'SELECT id, username, email FROM token_email ' +
+      'WHERE token_hash = $1 AND tujuan = $2 AND dipakai_pada IS NULL AND berlaku_sampai > NOW() ' +
+      'ORDER BY dibuat_pada DESC LIMIT 1',
+    [tokenHash, tujuan],
+  );
+  if ((res.rowCount ?? 0) === 0) return null;
+  const row = res.rows[0];
+  await client.query('UPDATE token_email SET dipakai_pada = NOW() WHERE id = $1', [row.id]);
+  return { username: row.username, email: row.email };
+}
+
+// ============================================================
+// auth.mintaReset — publik, tanpa login (Slice 2A)
+// ============================================================
+export async function authMintaReset(body: Body): Promise<ApiEnvelope> {
+  const emailRaw = typeof body.email === 'string' ? body.email : '';
+  const usernameRaw = typeof body.username === 'string' ? body.username : '';
+  const email = normalizeEmail(emailRaw);
+  const username = normalizeUsername(usernameRaw);
+  if (!email && !username) {
+    return err('VALIDATION', 'Masukkan email atau username.');
+  }
+  if (email && !validEmail(email)) {
+    return err('VALIDATION', 'Format email tidak valid.');
+  }
+
+  const kunci = email ? `email:${email}` : `username:${username}`;
+  let terkirim = false;
+  try {
+    terkirim = await withTransaction(async (client) => {
+      await client.query("SET LOCAL lock_timeout = '10s'");
+      await cekBatasLaju(client, kunci, 'auth.mintaReset', 5, 60 * 60 * 1000, 'Terlalu banyak permintaan reset. Coba lagi nanti.');
+
+      const acc = email
+        ? await client.query<{ username: string; email: string | null; nama_tampilan: string | null }>(
+            'SELECT username, email, nama_tampilan FROM akun WHERE email = $1',
+            [email],
+          )
+        : await client.query<{ username: string; email: string | null; nama_tampilan: string | null }>(
+            'SELECT username, email, nama_tampilan FROM akun WHERE username = $1',
+            [username],
+          );
+      if ((acc.rowCount ?? 0) === 0) return false;
+      const row = acc.rows[0];
+      if (!row.email) return false;
+
+      const token = await buatTokenEmail(client, {
+        username: row.username,
+        email: row.email,
+        tujuan: 'reset_password',
+      });
+      let hasil: { ok: boolean; error?: string };
+      try {
+        hasil = await getEmailProvider().sendPasswordResetEmail({
+          to: row.email,
+          nama: row.nama_tampilan || row.username,
+          tautan: buatTautanReset(token),
+        });
+      } catch {
+        hasil = { ok: false, error: EMAIL_PROVIDER_BELUM_DIKONFIGURASI };
+      }
+      const status = hasil.ok ? 'terkirim' : 'belum_dikonfigurasi';
+      await auditTx(client, row.username, 'email_reset_diminta', `${row.username} (${status})`);
+      return hasil.ok;
+    });
+  } catch (e) {
+    if (e instanceof BatasLajuError) return err('VALIDATION', e.message);
+    if (isBusyError(e)) return err('BUSY', 'Server sibuk, coba lagi sebentar.');
+    throw e;
+  }
+
+  // Respons SELALU sama, ada maupun tidak ada akun — jangan ungkap
+  // keberadaan akun di jalur ini.
+  return ok({ resetTerkirim: terkirim });
+}
+
+// ============================================================
+// auth.resetDenganToken — publik, tanpa login (Slice 2A)
+// ============================================================
+export async function authResetDenganToken(body: Body): Promise<ApiEnvelope> {
+  const token = typeof body.token === 'string' ? body.token : '';
+  const passwordBaru = body.password;
+  if (!token || typeof passwordBaru !== 'string' || !passwordBaru) {
+    return err('VALIDATION', 'Tautan reset tidak valid atau sudah kedaluwarsa. Minta tautan baru.');
+  }
+
+  type Outcome =
+    | { kind: 'token-tidak-valid' }
+    | { kind: 'password-tidak-valid'; peran: Peran }
+    | { kind: 'ok'; username: string };
+  let outcome: Outcome;
+  try {
+    outcome = await withTransaction(async (client) => {
+      await client.query("SET LOCAL lock_timeout = '10s'");
+      const pakai = await pakaiTokenEmail(client, token, 'reset_password');
+      if (!pakai) return { kind: 'token-tidak-valid' } as const;
+      const acc = await getAccountForUpdate(client, pakai.username);
+      if (!acc) return { kind: 'token-tidak-valid' } as const;
+      if (!validPasswordForRole(passwordBaru, acc.peran, pakai.username)) {
+        return { kind: 'password-tidak-valid', peran: acc.peran } as const;
+      }
+      const hash = hashPasswordBaru(passwordBaru);
+      await saveAccountFields(client, pakai.username, {
+        password_hash: hash,
+        salt: '',
+        hash_ver: 'bcrypt-10',
+        gagal_beruntun: 0,
+        terkunci_sampai: null,
+      });
+      await client.query('DELETE FROM sesi WHERE username = $1', [pakai.username]);
+      await auditTx(client, pakai.username, 'reset_password_token', pakai.username);
+      return { kind: 'ok', username: pakai.username } as const;
+    });
+  } catch (e) {
+    if (isBusyError(e)) return err('BUSY', 'Server sibuk, coba lagi sebentar.');
+    throw e;
+  }
+
+  if (outcome.kind === 'token-tidak-valid') {
+    return err('VALIDATION', 'Tautan reset tidak valid atau sudah kedaluwarsa. Minta tautan baru.');
+  }
+  if (outcome.kind === 'password-tidak-valid') {
+    return err('VALIDATION', passwordRuleMessage(outcome.peran));
+  }
+  return ok({ username: outcome.username });
+}
+
+// ============================================================
 // Router untuk mempermudah pemetaan aksi -> handler
 // ============================================================
 export const authHandlers = {
   'auth.login': authLogin,
   'auth.logout': authLogout,
   'auth.resetPassword': authResetPassword,
+  'auth.mintaReset': authMintaReset,
+  'auth.resetDenganToken': authResetDenganToken,
   'me.get': meGet,
   'me.setKarakter': meSetKarakter,
   'me.setNamaTampilan': meSetNamaTampilan,
