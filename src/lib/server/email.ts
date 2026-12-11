@@ -3,12 +3,15 @@ export const EMAIL_PROVIDER_BELUM_DIKONFIGURASI = 'EMAIL_PROVIDER_BELUM_DIKONFIG
 export interface EmailProvider {
   sendVerificationEmail(p: { to: string; nama: string; tautan: string }): Promise<{ ok: boolean; error?: string }>;
   sendPasswordResetEmail(p: { to: string; nama: string; tautan: string }): Promise<{ ok: boolean; error?: string }>;
+  sendNotifikasiPendaftarBaru(p: {
+    nama: string;
+    email: string;
+    noHp?: string | null;
+    jumlahAnak: number;
+    waktuDaftar: Date | string;
+  }): Promise<{ ok: boolean; error?: string }>;
 }
 
-/**
- * Stub Slice 2A. TIDAK mengirim email dan TIDAK memanggil HTTP apa pun.
- * Implementasi Resend asli adalah Slice 2B.
- */
 export class ResendStubProvider implements EmailProvider {
   async sendVerificationEmail(): Promise<{ ok: boolean; error?: string }> {
     return { ok: false, error: EMAIL_PROVIDER_BELUM_DIKONFIGURASI };
@@ -17,17 +20,181 @@ export class ResendStubProvider implements EmailProvider {
   async sendPasswordResetEmail(): Promise<{ ok: boolean; error?: string }> {
     return { ok: false, error: EMAIL_PROVIDER_BELUM_DIKONFIGURASI };
   }
+
+  async sendNotifikasiPendaftarBaru(): Promise<{ ok: boolean; error?: string }> {
+    return { ok: false, error: EMAIL_PROVIDER_BELUM_DIKONFIGURASI };
+  }
 }
 
-let providerAktif: EmailProvider = new ResendStubProvider();
+type HasilKirimEmail = { ok: boolean; error?: string };
+
+function escapeHtml(nilai: string | null | undefined): string {
+  return String(nilai ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+function formatWaktuWib(waktu: Date | string): string {
+  const tanggal = waktu instanceof Date ? waktu : new Date(waktu);
+  const parts = new Intl.DateTimeFormat('id-ID', {
+    timeZone: 'Asia/Jakarta',
+    day: '2-digit',
+    month: 'short',
+    year: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: false,
+  }).formatToParts(tanggal);
+  const ambil = (tipe: string) => parts.find((bagian) => bagian.type === tipe)?.value ?? '';
+  let jam = ambil('hour');
+  if (jam === '24') jam = '00';
+  return `${ambil('day')} ${ambil('month')} ${ambil('year')} ${jam}:${ambil('minute')} WIB`;
+}
+
+export class ResendProvider implements EmailProvider {
+  async sendVerificationEmail(p: { to: string; nama: string; tautan: string }): Promise<HasilKirimEmail> {
+    const namaHtml = escapeHtml(p.nama);
+    const tautanHtml = escapeHtml(p.tautan);
+    const subject = 'Verifikasi email Anda — NaraNusa';
+    const text = [
+      `Halo ${p.nama},`,
+      '',
+      'Terima kasih telah mendaftar di NaraNusa. Silakan verifikasi email Anda dengan membuka tautan berikut:',
+      p.tautan,
+      '',
+      'Tautan berlaku 1 jam.',
+      'Kalau Anda tidak mendaftar, abaikan email ini.',
+      'Pengingat: cek folder spam/promosi bila email ini tidak terlihat di kotak masuk.',
+      '',
+      'Salam,',
+      'NaraNusa',
+    ].join('\n');
+    const html = [
+      `<p>Halo ${namaHtml},</p>`,
+      '<p>Terima kasih telah mendaftar di NaraNusa. Silakan verifikasi email Anda dengan membuka tautan berikut:</p>',
+      `<p><a href="${tautanHtml}">Verifikasi email</a></p>`,
+      '<p>Tautan berlaku 1 jam.</p>',
+      '<p>Kalau Anda tidak mendaftar, abaikan email ini.</p>',
+      '<p>Pengingat: cek folder spam/promosi bila email ini tidak terlihat di kotak masuk.</p>',
+      '<p>Salam,<br>NaraNusa</p>',
+    ].join('\n');
+    return this.kirim({ to: p.to, subject, html, text });
+  }
+
+  async sendPasswordResetEmail(p: { to: string; nama: string; tautan: string }): Promise<HasilKirimEmail> {
+    const namaHtml = escapeHtml(p.nama);
+    const tautanHtml = escapeHtml(p.tautan);
+    const subject = 'Reset kata sandi — NaraNusa';
+    const text = [
+      `Halo ${p.nama},`,
+      '',
+      'Kami menerima permintaan untuk mereset kata sandi akun NaraNusa Anda. Silakan buka tautan berikut:',
+      p.tautan,
+      '',
+      'Tautan berlaku 1 jam.',
+      'Kalau Anda tidak meminta reset, abaikan email ini.',
+      '',
+      'Salam,',
+      'NaraNusa',
+    ].join('\n');
+    const html = [
+      `<p>Halo ${namaHtml},</p>`,
+      '<p>Kami menerima permintaan untuk mereset kata sandi akun NaraNusa Anda. Silakan buka tautan berikut:</p>',
+      `<p><a href="${tautanHtml}">Reset kata sandi</a></p>`,
+      '<p>Tautan berlaku 1 jam.</p>',
+      '<p>Kalau Anda tidak meminta reset, abaikan email ini.</p>',
+      '<p>Salam,<br>NaraNusa</p>',
+    ].join('\n');
+    return this.kirim({ to: p.to, subject, html, text });
+  }
+
+  async sendNotifikasiPendaftarBaru(p: {
+    nama: string;
+    email: string;
+    noHp?: string | null;
+    jumlahAnak: number;
+    waktuDaftar: Date | string;
+  }): Promise<HasilKirimEmail> {
+    const keAdmin = (process.env.NOTIFIKASI_EMAIL_ANDRI ?? '').trim() || 'dfhstores@gmail.com';
+    const nama = p.nama;
+    const email = p.email;
+    const noHp = p.noHp && String(p.noHp).trim() !== '' ? String(p.noHp) : 'tidak diisi';
+    const jumlahAnak = String(p.jumlahAnak);
+    const waktu = formatWaktuWib(p.waktuDaftar);
+    const subject = `Pendaftar baru NaraNusa: ${nama}`;
+
+    const namaHtml = escapeHtml(nama);
+    const emailHtml = escapeHtml(email);
+    const noHpHtml = escapeHtml(noHp);
+    const jumlahAnakHtml = escapeHtml(jumlahAnak);
+    const waktuHtml = escapeHtml(waktu);
+
+    const text = [
+      'Pendaftar baru NaraNusa',
+      '',
+      `Nama wali: ${nama}`,
+      `Email: ${email}`,
+      `Nomor HP: ${noHp}`,
+      `Jumlah anak: ${jumlahAnak}`,
+      `Waktu daftar: ${waktu}`,
+    ].join('\n');
+    const html = [
+      '<p>Pendaftar baru NaraNusa</p>',
+      `<p>Nama wali: ${namaHtml}<br>Email: ${emailHtml}<br>Nomor HP: ${noHpHtml}<br>Jumlah anak: ${jumlahAnakHtml}<br>Waktu daftar: ${waktuHtml}</p>`,
+    ].join('\n');
+
+    return this.kirim({ to: keAdmin, subject, html, text });
+  }
+
+  private async kirim(p: { to: string; subject: string; html: string; text: string }): Promise<HasilKirimEmail> {
+    const apiKey = (process.env.RESEND_API_KEY ?? '').trim();
+    if (!apiKey) {
+      return { ok: false, error: EMAIL_PROVIDER_BELUM_DIKONFIGURASI };
+    }
+    const pengirim = (process.env.EMAIL_PENGIRIM ?? '').trim() || 'NaraNusa <noreply@mail.liberkamu.org>';
+    try {
+      const respons = await fetch('https://api.resend.com/emails', {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${apiKey}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          from: pengirim,
+          to: [p.to],
+          subject: p.subject,
+          html: p.html,
+          text: p.text,
+        }),
+      });
+      if (!respons.ok) {
+        return { ok: false, error: 'RESEND_GAGAL' };
+      }
+      const data = (await respons.json().catch(() => null)) as { id?: unknown } | null;
+      if (!data || typeof data.id !== 'string') {
+        return { ok: false, error: 'RESEND_GAGAL' };
+      }
+      return { ok: true };
+    } catch {
+      return { ok: false, error: 'RESEND_GAGAL' };
+    }
+  }
+}
+
+let providerPengganti: EmailProvider | null = null;
 
 export function getEmailProvider(): EmailProvider {
-  return providerAktif;
+  if (providerPengganti) return providerPengganti;
+  if ((process.env.RESEND_API_KEY ?? '').trim() !== '') return new ResendProvider();
+  return new ResendStubProvider();
 }
 
 /** Khusus tes. Jangan dipakai di kode produksi. */
 export function __setEmailProviderForTest(provider: EmailProvider | null): void {
-  providerAktif = provider ?? new ResendStubProvider();
+  providerPengganti = provider;
 }
 
 export function getAppOrigin(): string {

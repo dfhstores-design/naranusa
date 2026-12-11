@@ -12,6 +12,7 @@ import {
   withTransaction,
 } from '../auth.ts';
 import { err, ok, type ApiEnvelope } from '../errors.ts';
+import { query as queryDb } from '../db.ts';
 import {
   EMAIL_PROVIDER_BELUM_DIKONFIGURASI,
   buatTautanVerifikasi,
@@ -269,6 +270,9 @@ export async function pendaftaranDaftar(body: Body): Promise<ApiEnvelope> {
 // ============================================================
 // pendaftaran.verifikasi — publik
 // ============================================================
+/** Mode notifikasi pendaftar baru ke Andri — mode lain (per-10, harian) slice berikutnya. */
+export const MODE_NOTIFIKASI_PENDAFTAR = '1/1' as const;
+
 export async function pendaftaranVerifikasi(body: Body): Promise<ApiEnvelope> {
   const token = typeof body.token === 'string' ? body.token : '';
   if (!token) {
@@ -295,7 +299,54 @@ export async function pendaftaranVerifikasi(body: Body): Promise<ApiEnvelope> {
   if (hasil.kind === 'tidak-valid') {
     return err('VALIDATION', 'Tautan verifikasi tidak valid atau sudah kedaluwarsa. Minta tautan baru.');
   }
-  return ok({ username: hasil.username });
+  const username = hasil.username;
+  if (MODE_NOTIFIKASI_PENDAFTAR === '1/1') {
+    try {
+      const rowResult = await queryDb(
+        'SELECT nama_tampilan, email, no_hp, dibuat_pada FROM akun WHERE username = $1',
+        [username],
+      );
+      const row = rowResult.rows[0] as
+        | { nama_tampilan: string | null; email: string | null; no_hp: string | null; dibuat_pada: Date | string }
+        | undefined;
+      if (row) {
+        const jumlahResult = await queryDb(
+          'SELECT COUNT(*)::int AS jumlah FROM wali_murid WHERE pemegang = $1',
+          [username],
+        );
+        const jumlahAnak = Number(jumlahResult.rows[0]?.jumlah ?? 0);
+        let status = 'gagal';
+        if (!row.email) {
+          status = 'belum_dikonfigurasi';
+        } else {
+          try {
+            const kirim = await getEmailProvider().sendNotifikasiPendaftarBaru({
+              nama: row.nama_tampilan || username,
+              email: row.email,
+              noHp: row.no_hp,
+              jumlahAnak,
+              waktuDaftar: row.dibuat_pada,
+            });
+            if (kirim.ok) {
+              status = 'terkirim';
+            } else if (kirim.error === EMAIL_PROVIDER_BELUM_DIKONFIGURASI) {
+              status = 'belum_dikonfigurasi';
+            } else {
+              status = 'gagal';
+            }
+          } catch {
+            status = 'gagal';
+          }
+        }
+        await withTransaction(async (client) => {
+          await auditTx(client, username, 'notifikasi_pendaftar', `notifikasi (${status})`);
+        });
+      }
+    } catch {
+      // Notifikasi best-effort: jangan pernah mengubah hasil verifikasi.
+    }
+  }
+  return ok({ username });
 }
 
 // ============================================================

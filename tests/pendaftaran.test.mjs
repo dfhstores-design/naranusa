@@ -9,6 +9,7 @@ import { generateToken, hashPasswordBaru, hashToken } from '../src/lib/server/au
 import {
   __setEmailProviderForTest,
   EMAIL_PROVIDER_BELUM_DIKONFIGURASI,
+  ResendProvider,
   getEmailProvider,
 } from '../src/lib/server/email.ts';
 import {
@@ -109,6 +110,174 @@ test('unit stub email: selalu tidak-ok dan tidak memanggil HTTP', async () => {
   }
 });
 
+test('ResendProvider tanpa RESEND_API_KEY: ketiga method tidak-ok', async () => {
+  const keyAsli = process.env.RESEND_API_KEY;
+  const fetchAsli = globalThis.fetch;
+  delete process.env.RESEND_API_KEY;
+  globalThis.fetch = () => {
+    throw new Error('fetch tidak boleh dipanggil tanpa key');
+  };
+  try {
+    const provider = new ResendProvider();
+    const r1 = await provider.sendVerificationEmail({ to: 'a@contoh.id', nama: 'A', tautan: 'https://x/v' });
+    const r2 = await provider.sendPasswordResetEmail({ to: 'a@contoh.id', nama: 'A', tautan: 'https://x/r' });
+    const r3 = await provider.sendNotifikasiPendaftarBaru({
+      nama: 'A',
+      email: 'a@contoh.id',
+      noHp: null,
+      jumlahAnak: 0,
+      waktuDaftar: new Date(),
+    });
+    for (const r of [r1, r2, r3]) {
+      assert.equal(r.ok, false);
+      assert.equal(r.error, EMAIL_PROVIDER_BELUM_DIKONFIGURASI);
+    }
+  } finally {
+    globalThis.fetch = fetchAsli;
+    if (keyAsli === undefined) delete process.env.RESEND_API_KEY;
+    else process.env.RESEND_API_KEY = keyAsli;
+  }
+});
+
+test('ResendProvider dengan key palsu: request benar dan respons ditangani', async () => {
+  const keyAsli = process.env.RESEND_API_KEY;
+  const fetchAsli = globalThis.fetch;
+  process.env.RESEND_API_KEY = 're_palsu_123';
+  const rekaman = [];
+  globalThis.fetch = async (url, init) => {
+    rekaman.push({ url, init, body: JSON.parse(init.body) });
+    return { ok: true, status: 200, json: async () => ({ id: 'id-1' }) };
+  };
+  try {
+    const provider = new ResendProvider();
+    const tautanV = 'https://x/verifikasi/?token=v';
+    const rV = await provider.sendVerificationEmail({ to: 'wali@contoh.id', nama: 'Wali', tautan: tautanV });
+    assert.equal(rV.ok, true);
+    const reqV = rekaman[0];
+    assert.equal(reqV.url, 'https://api.resend.com/emails');
+    assert.equal(reqV.init.method, 'POST');
+    const authV = reqV.init.headers?.Authorization ?? reqV.init.headers?.get?.('Authorization');
+    assert.equal(authV, 'Bearer re_palsu_123');
+    assert.equal(reqV.body.from, 'NaraNusa <noreply@mail.liberkamu.org>');
+    assert.deepEqual(reqV.body.to, ['wali@contoh.id']);
+    assert.ok(reqV.body.html.includes(tautanV));
+    assert.ok(reqV.body.text.includes(tautanV));
+
+    const tautanR = 'https://x/lupa-password/?token=r';
+    const rR = await provider.sendPasswordResetEmail({ to: 'wali2@contoh.id', nama: 'Wali 2', tautan: tautanR });
+    assert.equal(rR.ok, true);
+    const reqR = rekaman[1];
+    assert.equal(reqR.url, 'https://api.resend.com/emails');
+    assert.equal(reqR.init.method, 'POST');
+    const authR = reqR.init.headers?.Authorization ?? reqR.init.headers?.get?.('Authorization');
+    assert.equal(authR, 'Bearer re_palsu_123');
+    assert.equal(reqR.body.from, 'NaraNusa <noreply@mail.liberkamu.org>');
+    assert.deepEqual(reqR.body.to, ['wali2@contoh.id']);
+    assert.ok(reqR.body.html.includes(tautanR));
+    assert.ok(reqR.body.text.includes(tautanR));
+
+    globalThis.fetch = async () => ({ ok: false, status: 422, json: async () => ({}) });
+    const rGagal = await provider.sendVerificationEmail({ to: 'gagal@contoh.id', nama: 'Gagal', tautan: 'https://x/gagal' });
+    assert.equal(rGagal.ok, false);
+    assert.equal(rGagal.error, 'RESEND_GAGAL');
+  } finally {
+    globalThis.fetch = fetchAsli;
+    if (keyAsli === undefined) delete process.env.RESEND_API_KEY;
+    else process.env.RESEND_API_KEY = keyAsli;
+  }
+});
+
+test('getEmailProvider: memilih stub/resend berdasarkan env', async () => {
+  __setEmailProviderForTest(null);
+  const keyAsli = process.env.RESEND_API_KEY;
+  const fetchAsli = globalThis.fetch;
+  try {
+    delete process.env.RESEND_API_KEY;
+    globalThis.fetch = () => {
+      throw new Error('fetch tidak boleh dipanggil untuk stub');
+    };
+    const stub = getEmailProvider();
+    const rStub = await stub.sendVerificationEmail({ to: 'a@contoh.id', nama: 'A', tautan: 'https://x/verifikasi/?token=t' });
+    assert.equal(rStub.ok, false);
+    assert.equal(rStub.error, EMAIL_PROVIDER_BELUM_DIKONFIGURASI);
+
+    process.env.RESEND_API_KEY = 're_palsu_123';
+    let dipanggil = 0;
+    globalThis.fetch = async () => {
+      dipanggil += 1;
+      throw new Error('jaringan gagal');
+    };
+    const resend = getEmailProvider();
+    const rResend = await resend.sendVerificationEmail({ to: 'a@contoh.id', nama: 'A', tautan: 'https://x/verifikasi/?token=t' });
+    assert.equal(dipanggil, 1);
+    assert.equal(rResend.ok, false);
+    assert.equal(rResend.error, 'RESEND_GAGAL');
+  } finally {
+    globalThis.fetch = fetchAsli;
+    if (keyAsli === undefined) delete process.env.RESEND_API_KEY;
+    else process.env.RESEND_API_KEY = keyAsli;
+    __setEmailProviderForTest(null);
+  }
+});
+
+test('ResendProvider: notifikasi pendaftar baru + stub tetap tidak-ok', async () => {
+  const keyAsli = process.env.RESEND_API_KEY;
+  const notifAsli = process.env.NOTIFIKASI_EMAIL_ANDRI;
+  const fetchAsli = globalThis.fetch;
+  process.env.RESEND_API_KEY = 're_palsu_123';
+  delete process.env.NOTIFIKASI_EMAIL_ANDRI;
+  const rekaman = [];
+  globalThis.fetch = async (url, init) => {
+    rekaman.push({ url, init, body: JSON.parse(init.body) });
+    return { ok: true, status: 200, json: async () => ({ id: 'id-notif' }) };
+  };
+  try {
+    const provider = new ResendProvider();
+    const waktu = new Date('2026-12-11T07:32:00.000Z');
+    const hasil = await provider.sendNotifikasiPendaftarBaru({
+      nama: 'Wali Notif',
+      email: 'wali@contoh.id',
+      noHp: null,
+      jumlahAnak: 2,
+      waktuDaftar: waktu,
+    });
+    assert.equal(hasil.ok, true);
+    assert.equal(rekaman.length, 1);
+    const { body } = rekaman[0];
+    assert.equal(rekaman[0].url, 'https://api.resend.com/emails');
+    assert.equal(body.subject, 'Pendaftar baru NaraNusa: Wali Notif');
+    assert.deepEqual(body.to, ['dfhstores@gmail.com']);
+    assert.ok(body.text.includes('Wali Notif'));
+    assert.ok(body.text.includes('wali@contoh.id'));
+    assert.ok(body.text.includes('2'));
+    assert.match(body.text, /\d{1,2} \w{3} \d{4} \d{2}:\d{2} WIB/);
+    assert.ok(body.html.includes('Wali Notif'));
+    assert.ok(body.html.includes('wali@contoh.id'));
+    assert.ok(body.html.includes('2'));
+    assert.match(body.html, /\d{1,2} \w{3} \d{4} \d{2}:\d{2} WIB/);
+
+    delete process.env.RESEND_API_KEY;
+    __setEmailProviderForTest(null);
+    const stub = getEmailProvider();
+    const rStub = await stub.sendNotifikasiPendaftarBaru({
+      nama: 'A',
+      email: 'a@contoh.id',
+      noHp: null,
+      jumlahAnak: 0,
+      waktuDaftar: new Date(),
+    });
+    assert.equal(rStub.ok, false);
+    assert.equal(rStub.error, EMAIL_PROVIDER_BELUM_DIKONFIGURASI);
+  } finally {
+    globalThis.fetch = fetchAsli;
+    if (keyAsli === undefined) delete process.env.RESEND_API_KEY;
+    else process.env.RESEND_API_KEY = keyAsli;
+    if (notifAsli === undefined) delete process.env.NOTIFIKASI_EMAIL_ANDRI;
+    else process.env.NOTIFIKASI_EMAIL_ANDRI = notifAsli;
+    __setEmailProviderForTest(null);
+  }
+});
+
 test('unit __setEmailProviderForTest: provider fake bisa diganti dan dikembalikan', async () => {
   __setEmailProviderForTest({
     sendVerificationEmail: async () => ({ ok: true }),
@@ -133,7 +302,73 @@ const providerPalsu = {
     panggilanEmail.push({ jenis: 'reset', ...p });
     return { ok: true };
   },
+  sendNotifikasiPendaftarBaru: async (p) => {
+    panggilanEmail.push({
+      jenis: 'notifikasi',
+      to: process.env.NOTIFIKASI_EMAIL_ANDRI || 'dfhstores@gmail.com',
+      ...p,
+    });
+    return { ok: true };
+  },
 };
+
+dbTest('DB: verifikasi memicu notifikasi pendaftar (dan tetap sukses bila notifikasi gagal)', async () => {
+  const notifAsli = process.env.NOTIFIKASI_EMAIL_ANDRI;
+  delete process.env.NOTIFIKASI_EMAIL_ANDRI;
+  try {
+    const wali1 = await daftarWali('n1');
+    const token1 = await buatTokenLangsung(wali1.username, wali1.email, 'verifikasi');
+    const sebelum1 = panggilanEmail.filter((p) => p.jenis === 'notifikasi' && p.email === wali1.email).length;
+    const hasil1 = await pendaftaranVerifikasi({ token: token1 });
+    assert.equal(hasil1.ok, true);
+
+    const notif1 = panggilanEmail.filter((p) => p.jenis === 'notifikasi' && p.email === wali1.email);
+    assert.equal(notif1.length, sebelum1 + 1);
+    const n1 = notif1[sebelum1];
+    assert.equal(n1.to, 'dfhstores@gmail.com');
+    assert.equal(n1.nama, 'Wali n1');
+    assert.equal(n1.email, wali1.email);
+    assert.equal(n1.jumlahAnak, 0);
+    assert.ok(n1.waktuDaftar);
+
+    const audit1 = await query(
+      "SELECT rincian::text AS rincian FROM audit WHERE pelaku = $1 AND aksi = 'notifikasi_pendaftar'",
+      [wali1.username],
+    );
+    assert.ok(audit1.rows.some((r) => r.rincian.includes('notifikasi (terkirim)')));
+
+    const providerGagal = {
+      ...providerPalsu,
+      sendNotifikasiPendaftarBaru: async (p) => {
+        panggilanEmail.push({
+          jenis: 'notifikasi',
+          to: process.env.NOTIFIKASI_EMAIL_ANDRI || 'dfhstores@gmail.com',
+          ...p,
+        });
+        return { ok: false, error: 'RESEND_GAGAL' };
+      },
+    };
+
+    try {
+      __setEmailProviderForTest(providerGagal);
+      const wali2 = await daftarWali('n2');
+      const token2 = await buatTokenLangsung(wali2.username, wali2.email, 'verifikasi');
+      const hasil2 = await pendaftaranVerifikasi({ token: token2 });
+      assert.equal(hasil2.ok, true);
+
+      const audit2 = await query(
+        "SELECT rincian::text AS rincian FROM audit WHERE pelaku = $1 AND aksi = 'notifikasi_pendaftar'",
+        [wali2.username],
+      );
+      assert.ok(audit2.rows.some((r) => r.rincian.includes('notifikasi (gagal)')));
+    } finally {
+      __setEmailProviderForTest(providerPalsu);
+    }
+  } finally {
+    if (notifAsli === undefined) delete process.env.NOTIFIKASI_EMAIL_ANDRI;
+    else process.env.NOTIFIKASI_EMAIL_ANDRI = notifAsli;
+  }
+});
 
 before(async () => {
   if (SKIP_DB) return;
@@ -290,7 +525,7 @@ dbTest('DB: kirim ulang -> token lama invalid; akun sudah terverifikasi -> ok', 
 });
 
 dbTest('DB: ganti email -> email baru + token baru', async () => {
-  const { username, email } = await daftarWali('d6');
+  const { username } = await daftarWali('d6');
   const emailBaru = emailUntuk('d6-baru');
   const res = await pendaftaran.pendaftaranGantiEmail({
     username, password: 'Kucing-2026!', emailBaru,

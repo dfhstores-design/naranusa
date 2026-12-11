@@ -28,7 +28,7 @@ export default function DaftarPage() {
   const [persetujuan, setPersetujuan] = useState(false);
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState(false);
-  const [terdaftar, setTerdaftar] = useState<{ username: string; email: string } | null>(null);
+  const [terdaftar, setTerdaftar] = useState<{ username: string; email: string; verifikasiTerkirim: boolean } | null>(null);
 
   const [petunjukUsername, setPetunjukUsername] = useState("");
   const [petunjukEmail, setPetunjukEmail] = useState("");
@@ -67,7 +67,7 @@ export default function DaftarPage() {
       const hasil = await gasAction<DaftarResponse>("pendaftaran.daftar", {
         nama, email, no_hp: noHp, username, password, persetujuan,
       });
-      setTerdaftar({ username: hasil.username, email: hasil.email });
+      setTerdaftar({ username: hasil.username, email: hasil.email, verifikasiTerkirim: hasil.verifikasiTerkirim });
     } catch (error) {
       setMessage(pesanError(error));
     } finally {
@@ -91,7 +91,11 @@ export default function DaftarPage() {
       <section className="login-form-side" aria-labelledby="daftar-heading">
         <div className="login-card">
           {terdaftar ? (
-            <LayarVerifikasi username={terdaftar.username} email={terdaftar.email} />
+            <LayarVerifikasi
+              username={terdaftar.username}
+              email={terdaftar.email}
+              verifikasiTerkirim={terdaftar.verifikasiTerkirim}
+            />
           ) : (
             <>
               <h2 id="daftar-heading">Daftar sebagai wali</h2>
@@ -123,7 +127,7 @@ export default function DaftarPage() {
   );
 }
 
-function LayarVerifikasi({ username, email }: { username: string; email: string }) {
+function LayarVerifikasi({ username, email, verifikasiTerkirim }: { username: string; email: string; verifikasiTerkirim: boolean }) {
   const [pesan, setPesan] = useState("");
   const [sibuk, setSibuk] = useState(false);
   const [hitungMundur, setHitungMundur] = useState(0);
@@ -162,7 +166,9 @@ function LayarVerifikasi({ username, email }: { username: string; email: string 
     try {
       const hasil = await gasAction<DaftarResponse>("pendaftaran.gantiEmail", { username, password, emailBaru });
       setEmailAktif(hasil.email);
-      setPesan("Email diganti. Tautan verifikasi akan dikirim ke email baru setelah layanan email aktif.");
+      setPesan(hasil.verifikasiTerkirim
+        ? "Email diganti. Tautan verifikasi baru sudah dikirim ke email baru. Cek inbox dan folder spam/promosi."
+        : "Email diganti. Tautan verifikasi akan dikirim ke email baru setelah layanan email aktif.");
       setMode("info"); setPassword(""); setEmailBaru("");
     } catch (error) {
       setPesan(pesanError(error));
@@ -185,8 +191,12 @@ function LayarVerifikasi({ username, email }: { username: string; email: string 
     <>
       <h2>Verifikasi email Anda</h2>
       <p className="muted">Akun <strong>{username}</strong> sudah dibuat. Verifikasi email <strong>{emailAktif}</strong> untuk mengaktifkan akun.</p>
-      <p className="notice" role="status">Layanan email masih disiapkan, jadi tautan verifikasi belum bisa dikirim saat ini. Akun Anda tetap tercatat; begitu layanan email aktif, Anda bisa meminta tautan baru dari halaman ini.</p>
-      <p className="muted">Kalau tautan sudah dikirim nanti, cek juga folder spam/promosi. Tautan berlaku 1 jam dan hanya bisa dipakai sekali.</p>
+      {verifikasiTerkirim ? (
+        <p className="notice" role="status">Email verifikasi sudah dikirim ke {emailAktif}. Cek kotak masuk dan folder spam/promosi.</p>
+      ) : (
+        <p className="notice" role="status">Layanan email masih disiapkan, jadi tautan verifikasi belum bisa dikirim saat ini. Akun Anda tetap tercatat; begitu layanan email aktif, Anda bisa meminta tautan baru dari halaman ini.</p>
+      )}
+      <p className="muted">{verifikasiTerkirim ? "Tautan berlaku 1 jam dan hanya bisa dipakai sekali." : "Kalau tautan sudah dikirim nanti, cek juga folder spam/promosi. Tautan berlaku 1 jam dan hanya bisa dipakai sekali."}</p>
       {pesan && <p className="notice" role={pesan.startsWith("Email sudah") ? "status" : "alert"}>{pesan}</p>}
       <div className="stack-form">
         <button type="button" className="button primary full" disabled={sibuk || hitungMundur > 0} onClick={() => void kirimUlang()}>
