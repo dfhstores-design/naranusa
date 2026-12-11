@@ -20,6 +20,12 @@ type Account = { username: string; peran: string; gagal_beruntun: number; terkun
 type AuditRow = { waktu: string; pelaku: string; aksi: string; rincian: string };
 type FeatureSwitches = { custom: boolean; uts: boolean; uas: boolean; tka: boolean };
 type WorkTab = "marked" | "accounts" | "links" | "audit" | "progress" | "langganan";
+type HargaLangganan = { standar_30: number | null; standar_90: number | null; k6tka_30: number | null; k6tka_90: number | null };
+type StatusLangganan = "trial" | "aktif" | "tenggang" | "habis" | "gratis";
+type LanggananAnak = { jenjang: string; status: StatusLangganan; premium: boolean; tka: boolean; dalam_tenggang: boolean; trial_tersisa_hari: number | null; habis_pada: string | null };
+type AnakLangganan = { username: string; nama_tampilan: string | null; langganan: LanggananAnak[] };
+type InfoWali = { switch: FeatureSwitches; harga: HargaLangganan; tautan_bayar: string | null; anak: AnakLangganan[] };
+type PembayaranRow = { id: string; ref_id: string; event: string; email_pembeli: string | null; nama_pembeli: string | null; produk: string | null; jumlah_bayar: number | null; jumlah_terima: number | null; utm_content: string | null; status: string; username_murid: string | null; jenjang: string | null; diproses_oleh: string | null; diproses_pada: string | null; dibuat_pada: string };
 
 export default function AdminWorkbench() {
   return <AppShell audience="adult" title="Workbench dewasa"><div className="adult-alignment"><WorkbenchContent /></div></AppShell>;
@@ -55,6 +61,15 @@ function WorkbenchContent() {
   const [student, setStudent] = useState("");
   const [audit, setAudit] = useState<AuditRow[]>([]);
   const [switchFitur, setSwitchFitur] = useState<FeatureSwitches | null>(null);
+  const [infoWali, setInfoWali] = useState<InfoWali | null>(null);
+  const [hargaForm, setHargaForm] = useState({ standar_30: "", standar_90: "", k6tka_30: "", k6tka_90: "" });
+  const [tautanBayar, setTautanBayar] = useState("");
+  const [pembayaran, setPembayaran] = useState<PembayaranRow[]>([]);
+  const [aktUsername, setAktUsername] = useState("");
+  const [aktJenjang, setAktJenjang] = useState("K4");
+  const [aktPaket, setAktPaket] = useState<"standar" | "k6_tka">("standar");
+  const [aktDurasi, setAktDurasi] = useState<"30" | "90">("30");
+  const [aktUpgrade, setAktUpgrade] = useState(false);
 
   const isOwner = user?.peran === "pemilik_admin";
   const displayedTabs = useMemo(() => {
@@ -64,6 +79,7 @@ function WorkbenchContent() {
     if (user?.peran === "orang_tua") list.unshift({ id: "progress", label: "Progres anak", icon: ChartNoAxesColumn });
     list.push({ id: "accounts", label: isOwner ? "Akun & password" : "Akun anak", icon: Users });
     if (isOwner) list.push({ id: "links", label: "Wali–murid", icon: Link2 }, { id: "audit", label: "Jejak audit", icon: ShieldCheck }, { id: "langganan", label: "Langganan", icon: SlidersHorizontal });
+    else if (user?.peran === "orang_tua") list.push({ id: "langganan", label: "Langganan", icon: SlidersHorizontal });
     return list;
   }, [isOwner, user?.peran]);
 
@@ -95,8 +111,26 @@ function WorkbenchContent() {
     setAudit(result.audit);
   }
   async function loadPengaturan() {
-    const result = await run<{ ok: true; switch: FeatureSwitches }>("admin.pengaturan.ambil");
+    const result = await run<{ ok: true; switch: FeatureSwitches; harga: HargaLangganan; tautan_bayar: string | null }>("admin.pengaturan.ambil");
     setSwitchFitur(result.switch);
+    applyHarga(result.harga, result.tautan_bayar);
+  }
+  async function loadPembayaran() {
+    const result = await run<{ ok: true; pembayaran: PembayaranRow[] }>("admin.pembayaran.list");
+    setPembayaran(result.pembayaran);
+  }
+  async function loadInfoWali() {
+    const result = await run<{ ok: true; switch: FeatureSwitches; harga: HargaLangganan; tautan_bayar: string | null; anak: AnakLangganan[] }>("langganan.info");
+    setInfoWali({ switch: result.switch, harga: result.harga, tautan_bayar: result.tautan_bayar, anak: result.anak });
+  }
+  function applyHarga(harga: HargaLangganan, tautan: string | null) {
+    setHargaForm({
+      standar_30: harga.standar_30 == null ? "" : String(harga.standar_30),
+      standar_90: harga.standar_90 == null ? "" : String(harga.standar_90),
+      k6tka_30: harga.k6tka_30 == null ? "" : String(harga.k6tka_30),
+      k6tka_90: harga.k6tka_90 == null ? "" : String(harga.k6tka_90),
+    });
+    setTautanBayar(tautan ?? "");
   }
   async function loadChildProgress() {
     const target = childUsername.trim();
@@ -114,7 +148,8 @@ function WorkbenchContent() {
       if (tab === "accounts" && isOwner) await loadAccounts();
       if (tab === "links" && isOwner) await loadLinks();
       if (tab === "audit" && isOwner) await loadAudit();
-      if (tab === "langganan" && isOwner) await loadPengaturan();
+      if (tab === "langganan" && isOwner) await Promise.all([loadPengaturan(), loadPembayaran()]);
+      if (tab === "langganan" && user?.peran === "orang_tua") await loadInfoWali();
       if (tab === "progress" && user?.peran === "orang_tua" && childUsername.trim()) await loadChildProgress();
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : "Data belum bisa dimuat.");
@@ -133,6 +168,51 @@ function WorkbenchContent() {
       setSwitchFitur(result.switch);
       setMessage("Pengaturan langganan diperbarui.");
     } catch (reason) { setError(reason instanceof Error ? reason.message : "Pengaturan belum diubah."); }
+    finally { setBusy(false); }
+  }
+
+  async function simpanHarga(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault(); setBusy(true); setError(""); setMessage("");
+    try {
+      const entries: { kunci: string; nilai: number | string | null }[] = [
+        { kunci: "harga_standar_30", nilai: hargaNilai(hargaForm.standar_30) },
+        { kunci: "harga_standar_90", nilai: hargaNilai(hargaForm.standar_90) },
+        { kunci: "harga_k6tka_30", nilai: hargaNilai(hargaForm.k6tka_30) },
+        { kunci: "harga_k6tka_90", nilai: hargaNilai(hargaForm.k6tka_90) },
+        { kunci: "tautan_bayar", nilai: tautanBayar.trim() ? tautanBayar.trim() : null },
+      ];
+      let result: { ok: true; switch: FeatureSwitches; harga: HargaLangganan; tautan_bayar: string | null } | null = null;
+      for (const entry of entries) {
+        result = await run<{ ok: true; switch: FeatureSwitches; harga: HargaLangganan; tautan_bayar: string | null }>("admin.pengaturan.ubah", { kunci: entry.kunci, nilai: entry.nilai });
+      }
+      if (result) { setSwitchFitur(result.switch); applyHarga(result.harga, result.tautan_bayar); }
+      setMessage("Harga dan tautan bayar tersimpan.");
+    } catch (reason) { setError(reason instanceof Error ? reason.message : "Harga belum tersimpan."); }
+    finally { setBusy(false); }
+  }
+
+  async function aktivasiLangganan(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault(); setBusy(true); setError(""); setMessage("");
+    try {
+      const result = await run<{ ok: true; username: string; jenjang: string; tka: boolean; mulai_pada: string; habis_pada: string; status: string; email_terkirim: boolean }>("admin.langganan.aktifkan", {
+        username: aktUsername.trim(),
+        jenjang: aktJenjang,
+        paket: aktPaket,
+        durasi_hari: Number(aktDurasi),
+        upgrade: aktUpgrade,
+      });
+      setMessage(`Langganan ${result.username} (${result.jenjang}) aktif sampai ${formatDate(result.habis_pada)}. Email pemberitahuan ${result.email_terkirim ? "terkirim" : "tidak terkirim"}.`);
+    } catch (reason) { setError(reason instanceof Error ? reason.message : "Langganan belum diaktifkan."); }
+    finally { setBusy(false); }
+  }
+
+  async function tandaiPembayaran(id: string, status: "diproses" | "diabaikan" | "baru") {
+    setBusy(true); setError(""); setMessage("");
+    try {
+      await run<{ ok: true; id: string; status: string }>("admin.pembayaran.tandai", { id, status });
+      setMessage("Status pembayaran diperbarui.");
+      await loadPembayaran();
+    } catch (reason) { setError(reason instanceof Error ? reason.message : "Status pembayaran belum diperbarui."); }
     finally { setBusy(false); }
   }
 
@@ -254,6 +334,59 @@ function WorkbenchContent() {
 
     {tab === "audit" && isOwner && <section className="admin-panel"><div className="panel-heading"><div><p className="eyebrow">RIWAYAT PERUBAHAN</p><h2>Jejak audit</h2><p>Daftar kegiatan yang dicatat backend. Password dan kunci tidak ditampilkan.</p></div><button className="button secondary" onClick={() => void refresh()}>Muat ulang</button></div><div className="audit-list">{audit.map((item, index) => <article className="audit-row" key={`${item.waktu}-${index}`}><span>{formatDate(item.waktu)}</span><strong>{item.aksi}</strong><span>{item.pelaku}</span><p>{item.rincian}</p></article>)}{!busy && audit.length === 0 && <p className="empty-state">Belum ada catatan audit yang dapat ditampilkan.</p>}</div></section>}
 
+    {tab === "langganan" && user?.peran === "orang_tua" && <section className="admin-panel">
+      <div className="panel-heading">
+        <div>
+          <p className="eyebrow">LANGGANAN ANAK</p>
+          <h2>Langganan</h2>
+          <p>Lihat status langganan anak dan tautan pembayaran yang tersedia.</p>
+        </div>
+        <button className="button secondary" disabled={busy} onClick={() => void refresh()}>Muat ulang</button>
+      </div>
+      {!infoWali ? <div className="empty-state">{busy ? "Memuat informasi langganan…" : "Informasi langganan belum dimuat. Tekan Muat ulang untuk melihat status anak."}</div> : (() => {
+        const info = infoWali;
+        const switchAktif = info.switch.custom || info.switch.uts || info.switch.uas || info.switch.tka;
+        if (!switchAktif) {
+          return <>
+            <div className="success-notice" role="status"><Check size={18} /> Saat ini semua fitur NaraNusa gratis.</div>
+            <div className="tool-card"><p>Fitur berbayar belum diberlakukan. Anak dapat memakai semua fitur tanpa langganan.</p></div>
+          </>;
+        }
+        const hargaItems = [
+          { label: "Standar 30 hari", nilai: info.harga.standar_30 },
+          { label: "Standar 90 hari", nilai: info.harga.standar_90 },
+          { label: "Kelas 6 + TKA 30 hari", nilai: info.harga.k6tka_30 },
+          { label: "Kelas 6 + TKA 90 hari", nilai: info.harga.k6tka_90 },
+        ];
+        const hargaTerisi = hargaItems.filter((item) => item.nilai != null);
+        return <div className="account-tools">
+          <div className="tool-card account-list">
+            <h3><SlidersHorizontal size={19} /> Daftar harga</h3>
+            {hargaTerisi.length > 0 ? hargaTerisi.map((item) => <div className="account-row" key={item.label}><span><strong>{item.label}</strong></span><span>{formatRupiah(item.nilai)}</span></div>) : <p>Harga belum diumumkan. Hubungi admin untuk berlangganan.</p>}
+          </div>
+          {info.anak.length > 0 ? info.anak.map((anak) => {
+            const namaAnak = anak.nama_tampilan || anak.username;
+            const barisJenjang = anak.langganan.filter((row) => row.jenjang === "K4" || row.jenjang === "K6");
+            return <article className="tool-card account-list" key={anak.username}>
+              <h3><Users size={19} /> {namaAnak}</h3>
+              {barisJenjang.length > 0 ? barisJenjang.map((row) => <div className="account-row" key={`${anak.username}-${row.jenjang}`}>
+                <span>
+                  <strong>{jenjangLabel(row.jenjang)}</strong>
+                  <small>{statusLanggananLabel(row)}</small>
+                </span>
+                {row.tka && <span className="status-pill">+ TKA</span>}
+                {info.tautan_bayar ? <a className="button tiny primary" href={tautanBayarAnak(info.tautan_bayar, anak.username, row.jenjang)} target="_blank" rel="noreferrer">Bayar {jenjangLabel(row.jenjang)} untuk {namaAnak}</a> : <small>Hubungi admin untuk tautan pembayaran.</small>}
+              </div>) : <p className="empty-state">Belum ada data langganan untuk Kelas 4 atau Kelas 6.</p>}
+            </article>;
+          }) : <div className="empty-state"><Users size={22} />Belum ada anak yang terhubung dengan akun ini.</div>}
+          <div className="tool-card">
+            <h3><ShieldCheck size={19} /> Setelah pembayaran</h3>
+            <p>Setelah bayar, langganan diaktifkan admin paling lama 24 jam. Pemberitahuan dikirim lewat email. Progres anak tetap tersimpan.</p>
+          </div>
+        </div>;
+      })()}
+    </section>}
+
     {tab === "langganan" && isOwner && <section className="admin-panel">
       <div className="panel-heading">
         <div>
@@ -276,6 +409,66 @@ function WorkbenchContent() {
             <button className="button tiny secondary" disabled={busy} onClick={() => void togglePengaturan(fitur.kunci, fitur.nilai)}>{fitur.nilai ? "Matikan" : "Nyalakan"}</button>
           </div>) : <p className="empty-state">{busy ? "Memuat pengaturan…" : "Pengaturan belum dimuat."}</p>}
         </div>
+
+        <form className="tool-card stack-form" onSubmit={simpanHarga}>
+          <h3><SlidersHorizontal size={19} /> Harga & tautan bayar</h3>
+          <label htmlFor="harga-standar-30">Standar 30 hari</label>
+          <input id="harga-standar-30" type="number" min="0" placeholder="Belum diisi" value={hargaForm.standar_30} onChange={(event) => setHargaForm({ ...hargaForm, standar_30: event.target.value })} />
+          <label htmlFor="harga-standar-90">Standar 90 hari</label>
+          <input id="harga-standar-90" type="number" min="0" placeholder="Belum diisi" value={hargaForm.standar_90} onChange={(event) => setHargaForm({ ...hargaForm, standar_90: event.target.value })} />
+          <label htmlFor="harga-k6tka-30">Kelas 6 + TKA 30 hari</label>
+          <input id="harga-k6tka-30" type="number" min="0" placeholder="Belum diisi" value={hargaForm.k6tka_30} onChange={(event) => setHargaForm({ ...hargaForm, k6tka_30: event.target.value })} />
+          <label htmlFor="harga-k6tka-90">Kelas 6 + TKA 90 hari</label>
+          <input id="harga-k6tka-90" type="number" min="0" placeholder="Belum diisi" value={hargaForm.k6tka_90} onChange={(event) => setHargaForm({ ...hargaForm, k6tka_90: event.target.value })} />
+          <label htmlFor="tautan-bayar">Tautan pembayaran</label>
+          <input id="tautan-bayar" value={tautanBayar} onChange={(event) => setTautanBayar(event.target.value)} placeholder="Belum diisi" autoComplete="off" />
+          <small>Kosongkan bila belum ditentukan. Harga tampil ke wali hanya bila switch nyala.</small>
+          <button className="button primary" disabled={busy}>Simpan harga <Check size={17} /></button>
+        </form>
+
+        <form className="tool-card stack-form" onSubmit={aktivasiLangganan}>
+          <h3><Users size={19} /> Aktivasi langganan</h3>
+          <label htmlFor="akt-username">Username murid</label>
+          <input id="akt-username" value={aktUsername} onChange={(event) => setAktUsername(event.target.value)} required autoComplete="off" />
+          <label htmlFor="akt-jenjang">Jenjang</label>
+          <select id="akt-jenjang" value={aktJenjang} onChange={(event) => setAktJenjang(event.target.value)}>
+            <option value="K1">Kelas 1</option>
+            <option value="K2">Kelas 2</option>
+            <option value="K3">Kelas 3</option>
+            <option value="K4">Kelas 4</option>
+            <option value="K5">Kelas 5</option>
+            <option value="K6">Kelas 6</option>
+          </select>
+          <label htmlFor="akt-paket">Paket</label>
+          <select id="akt-paket" value={aktPaket} onChange={(event) => setAktPaket(event.target.value as "standar" | "k6_tka")}>
+            <option value="standar">Standar</option>
+            <option value="k6_tka">Kelas 6 + TKA</option>
+          </select>
+          <label htmlFor="akt-durasi">Durasi</label>
+          <select id="akt-durasi" value={aktDurasi} onChange={(event) => setAktDurasi(event.target.value as "30" | "90")}>
+            <option value="30">30 hari</option>
+            <option value="90">90 hari</option>
+          </select>
+          <label htmlFor="akt-upgrade"><input id="akt-upgrade" type="checkbox" checked={aktUpgrade} onChange={(event) => setAktUpgrade(event.target.checked)} /> Upgrade ke TKA (langganan Kelas 6 standar yang masih aktif)</label>
+          <button className="button primary" disabled={busy}>Aktifkan</button>
+        </form>
+
+        <div className="tool-card account-list">
+          <h3><ListFilter size={19} /> Pembayaran masuk</h3>
+          {pembayaran.map((item) => <div className="account-row" key={item.id}>
+            <span>
+              <strong>{item.produk || "Produk tidak tercatat"}</strong>
+              <small>{item.nama_pembeli || "Nama tidak tercatat"} · {item.email_pembeli || "Email tidak tercatat"}</small>
+              <small>{formatRupiah(item.jumlah_bayar)} · {formatDate(item.dibuat_pada)}</small>
+              {item.utm_content && <small>Kode rujukan: {item.utm_content}</small>}
+            </span>
+            <span className="status-pill">{pembayaranStatusLabel(item.status)}</span>
+            <span>
+              {item.status === "baru" ? <><button className="button tiny primary" disabled={busy} onClick={() => void tandaiPembayaran(item.id, "diproses")}>Diproses</button><button className="button tiny secondary" disabled={busy} onClick={() => void tandaiPembayaran(item.id, "diabaikan")}>Diabaikan</button></> : <button className="button tiny secondary" disabled={busy} onClick={() => void tandaiPembayaran(item.id, "baru")}>Kembalikan ke baru</button>}
+            </span>
+          </div>)}
+          {!busy && pembayaran.length === 0 && <p className="empty-state">Belum ada pembayaran masuk.</p>}
+        </div>
       </div>
     </section>}
   </>;
@@ -284,3 +477,27 @@ function WorkbenchContent() {
 function reviewLabel(value: string) { return value === "needs_teacher_review" ? "Perlu tinjauan" : value === "approved" ? "Disetujui" : value === "rejected" ? "Ditolak" : value; }
 function roleLabel(value: string) { return value === "pemilik_admin" ? "Pemilik/admin" : value === "orang_tua" ? "Orang tua" : value === "guru" ? "Guru" : "Murid"; }
 function formatDate(value: string) { if (!value) return ""; const date = new Date(value); return Number.isNaN(date.getTime()) ? value : new Intl.DateTimeFormat("id-ID", { dateStyle: "medium", timeStyle: "short" }).format(date); }
+function formatRupiah(nilai: number | null | undefined) {
+  if (nilai === null || nilai === undefined) return "belum diisi";
+  return "Rp" + new Intl.NumberFormat("id-ID").format(nilai);
+}
+function pembayaranStatusLabel(value: string) { return value === "diproses" ? "Diproses" : value === "diabaikan" ? "Diabaikan" : "Baru"; }
+function jenjangLabel(value: string) { return value === "K4" ? "Kelas 4" : value === "K6" ? "Kelas 6" : value; }
+function statusLanggananLabel(row: LanggananAnak) {
+  if (row.status === "aktif") return row.habis_pada ? `Aktif sampai ${formatDate(row.habis_pada)}` : "Aktif";
+  if (row.status === "trial") return row.trial_tersisa_hari == null ? "Masa coba" : `Masa coba, sisa ${row.trial_tersisa_hari} hari`;
+  if (row.status === "tenggang") return row.habis_pada ? `Masa tenggang sampai ${formatDate(row.habis_pada)}` : "Masa tenggang";
+  if (row.status === "habis") return "Habis";
+  return "Belum berlangganan";
+}
+function tautanBayarAnak(tautan: string, username: string, jenjang: string) {
+  const separator = tautan.includes("?") ? "&" : "?";
+  return `${tautan}${separator}utm_source=naranusa&utm_content=${username}:${jenjang}`;
+}
+function hargaNilai(value: string): number | null {
+  const trimmed = value.trim();
+  if (!trimmed) return null;
+  const angka = Number(trimmed);
+  if (!Number.isFinite(angka)) throw new Error("Harga harus berupa angka.");
+  return angka;
+}

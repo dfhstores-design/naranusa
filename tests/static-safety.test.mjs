@@ -11,16 +11,24 @@ test("Next.js exports to the repository subfolder", () => {
   assert.match(config, /trailingSlash:\s*true/);
 });
 
-test("the only API route is the Vercel exec entry; the static export never ships it", () => {
+test("API routes are only the Vercel exec, webhook, and cron entries; the static export never ships them", () => {
   // Fase 1: POST /api/exec tinggal di repo ini untuk deploy Vercel, sementara
-  // frontend tetap static-export ke GitHub Pages. Yang dijaga: tidak ada route
-  // lain, tidak ada Supabase JS client, dan hasil export (bila sudah di-build)
-  // tidak pernah memuat /api.
+  // frontend tetap static-export ke GitHub Pages. Fase 2 Slice 4B menambah
+  // POST /api/webhook/lynk (notifikasi pembayaran) dan GET
+  // /api/cron/pengingat-langganan (Vercel Cron H-3). Yang dijaga: tidak ada
+  // route lain, tidak ada Supabase JS client, dan hasil export (bila sudah
+  // di-build) tidak pernah memuat /api.
   const apiDir = new URL("../src/app/api", import.meta.url);
   assert.equal(existsSync(new URL("../src/app/api/exec/route.ts", import.meta.url)), true);
-  const entries = readdirSync(apiDir);
-  assert.deepEqual(entries, ["exec"]);
+  assert.equal(existsSync(new URL("../src/app/api/webhook/lynk/route.ts", import.meta.url)), true);
+  assert.equal(existsSync(new URL("../src/app/api/cron/pengingat-langganan/route.ts", import.meta.url)), true);
+  const entries = readdirSync(apiDir).sort();
+  assert.deepEqual(entries, ["cron", "exec", "webhook"]);
   assert.deepEqual(readdirSync(new URL("../src/app/api/exec", import.meta.url)), ["route.ts"]);
+  assert.deepEqual(readdirSync(new URL("../src/app/api/webhook", import.meta.url)), ["lynk"]);
+  assert.deepEqual(readdirSync(new URL("../src/app/api/webhook/lynk", import.meta.url)), ["route.ts"]);
+  assert.deepEqual(readdirSync(new URL("../src/app/api/cron", import.meta.url)), ["pengingat-langganan"]);
+  assert.deepEqual(readdirSync(new URL("../src/app/api/cron/pengingat-langganan", import.meta.url)), ["route.ts"]);
   assert.equal(existsSync(new URL("../src/lib/supabase.ts", import.meta.url)), false);
   assert.doesNotMatch(read("package.json"), /@supabase\/supabase-js/);
   if (existsSync(new URL("../out", import.meta.url))) {
