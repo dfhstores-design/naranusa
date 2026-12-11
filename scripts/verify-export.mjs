@@ -35,13 +35,26 @@ const bannedStrings = [
   ["NIK-shaped personal identifier", /(?<!\d)[1-9]\d{5}(?:0[1-9]|[12]\d|3[01]|4[1-6]|5\d|6\d|7[01])(?:0[1-9]|1[0-2])\d{2}\d{4}(?!\d)/],
 ];
 
+// Alamat yang SENGAJA dipublikasikan (keputusan Andri, 11 Des 2026):
+// email kontak di Kebijakan Privasi/Syarat dan Ketentuan + contoh
+// placeholder form. Selain tiga ini, alamat email tetap dilarang.
+const allowedEmails = ["dfhstores@gmail.com", "email@contoh.id", "email-baru@contoh.id"];
+const emailPattern = /\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b/gi;
+
 const problems = [];
 for (const path of files) {
   const name = relative(root, path).replaceAll("\\", "/");
   if (bannedNames.test(name)) problems.push(`${name}: forbidden artifact filename`);
   const content = (await readFile(path)).toString("utf8");
   for (const [label, pattern] of bannedStrings) {
-    if (pattern.test(content)) problems.push(`${name}: contains ${label}`);
+    if (label === "email address") {
+      const found = content.match(emailPattern) ?? [];
+      if (found.some((email) => !allowedEmails.includes(email.toLowerCase()))) {
+        problems.push(`${name}: contains ${label}`);
+      }
+    } else if (pattern.test(content)) {
+      problems.push(`${name}: contains ${label}`);
+    }
   }
 }
 
