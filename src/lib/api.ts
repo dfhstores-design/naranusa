@@ -1,5 +1,12 @@
 import { clearSessionToken } from "@/lib/session";
 
+// Endpoint produksi: API Vercel (Supabase) sejak cutover 11 Des 2026.
+// ROLLBACK: kalau API Vercel bermasalah, ganti VERCEL_ENDPOINT di gasAction
+// di bawah kembali ke GAS_ENDPOINT (satu baris) — GAS + Sheet disimpan
+// minimal 2 minggu sebagai cadangan read-only.
+export const VERCEL_ENDPOINT =
+  "https://nara-nusa.vercel.app/naranusa/api/exec/";
+
 export const GAS_ENDPOINT =
   "https://script.google.com/macros/s/AKfycby7vl0iYoN02nvmdmnr_B8ubWxXOF-mZpf4MSuGC22LtjKknr9j9XnoYFe4m-fqdA-n/exec";
 
@@ -182,7 +189,7 @@ export async function gasAction<T extends ApiEnvelope>(
 ): Promise<T> {
   let response: Response;
   try {
-    response = await fetch(isGasStaging() ? GAS_ENDPOINT_STAGING : GAS_ENDPOINT, {
+    response = await fetch(isGasStaging() ? GAS_ENDPOINT_STAGING : VERCEL_ENDPOINT, {
       method: "POST",
       headers: { "Content-Type": "text/plain;charset=UTF-8" },
       body: JSON.stringify({ action, ...payload }),
