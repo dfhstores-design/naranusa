@@ -81,6 +81,19 @@ export default function TkaScreen() {
   return <AppShell audience="student" title="Simulasi TKA"><TkaContent /></AppShell>;
 }
 
+type LanggananEntry = {
+  jenjang: string;
+  status: string;
+  premium: boolean;
+  via?: string;
+  tka: boolean;
+  dalam_tenggang: boolean;
+  peringatan?: string | null;
+  trial_tersisa_hari?: number;
+  habis_pada?: string | null;
+};
+type LanggananResponse = { ok: boolean; username?: string; langganan: LanggananEntry[] };
+
 function TkaContent() {
   const user = useSessionUser();
   const [mapel, setMapel] = useState<Mapel>("mtk");
@@ -98,12 +111,30 @@ function TkaContent() {
   const [hasilJenis, setHasilJenis] = useState<"tka" | "followup">("tka");
   const [error, setError] = useState("");
   const [networkError, setNetworkError] = useState(false);
+  const [lockMsg, setLockMsg] = useState("");
+  const [langgananK6, setLanggananK6] = useState<LanggananEntry | null>(null);
   const submitRef = useRef<() => void>(() => {});
+
+  const tkaTerkunci = !!langgananK6 && !langgananK6.tka && langgananK6.status === "habis";
+  const trialTersedia = !!langgananK6 && !langgananK6.premium && langgananK6.status === "gratis";
 
   useEffect(() => {
     readGasStagingFromUrl();
     setMapel(bacaMapel());
     setStaging(isGasStaging());
+  }, []);
+
+  // Status langganan untuk gating TKA (server tetap penegak).
+  useEffect(() => {
+    let active = true;
+    const token = readSessionToken();
+    if (!token) return;
+    gasAction<LanggananResponse>("langganan.status", { token }).then((res) => {
+      if (!active || !res.ok) return;
+      const entry = res.langganan.find((item) => item.jenjang === "K6") || null;
+      setLanggananK6(entry);
+    }).catch(() => { /* abaikan; server penegak */ });
+    return () => { active = false; };
   }, []);
 
   // Timer mundur selama fase mengerjakan.
@@ -140,6 +171,7 @@ function TkaContent() {
     }
     setBusyMulai(true);
     setError("");
+    setLockMsg("");
     setNetworkError(false);
     try {
       const response = await gasAction<TkaPackage>("tka.getPackage", { token, mapel });
@@ -152,7 +184,9 @@ function TkaContent() {
       setHasilJenis(response.jenis);
       setFase("mengerjakan");
     } catch (reason) {
-      if (reason instanceof ApiError && reason.code === "NETWORK") {
+      if (reason instanceof ApiError && reason.code === "PREMIUM_REQUIRED") {
+        setLockMsg(reason.message);
+      } else if (reason instanceof ApiError && reason.code === "NETWORK") {
         setNetworkError(true);
         setError("Simulasi TKA butuh internet. Periksa internet, lalu coba lagi.");
       } else {
@@ -307,9 +341,22 @@ function TkaContent() {
 
         {staging && <>
           {error && <div className="notice" role="alert">{error}</div>}
-          <button type="button" className="button primary tka-start-button" disabled={busyMulai} onClick={() => { void mulaiSimulasi(); }}>
-            {busyMulai ? "Menyiapkan paket…" : "Mulai simulasi"} <ArrowRight size={18} />
-          </button>
+          {lockMsg && <div className="notice" role="status">{lockMsg}</div>}
+          {trialTersedia && <span className="pill-label">Trial 7 hari</span>}
+          {tkaTerkunci ? (
+            <button
+              type="button"
+              className="button primary tka-start-button"
+              style={{ opacity: 0.55, filter: "grayscale(0.6)", cursor: "not-allowed" }}
+              onClick={() => setLockMsg("Fitur ini berbayar. Minta wali untuk berlangganan, ya.")}
+            >
+              Mulai simulasi <Lock size={18} />
+            </button>
+          ) : (
+            <button type="button" className="button primary tka-start-button" disabled={busyMulai} onClick={() => { void mulaiSimulasi(); }}>
+              {busyMulai ? "Menyiapkan paket…" : "Mulai simulasi"} <ArrowRight size={18} />
+            </button>
+          )}
         </>}
       </section>
     </div>;
