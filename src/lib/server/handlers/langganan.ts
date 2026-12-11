@@ -6,6 +6,7 @@ import { auditTx, isBusyError, waliPunyaMurid } from './auth.ts';
 import {
   hitungStatus,
   statusLangganan,
+  bacaSwitchFitur,
   JENJANG_VALID,
   type Jenjang,
 } from '../premium.ts';
@@ -93,7 +94,7 @@ export async function langgananStatus(body: Record<string, unknown>): Promise<Ap
       });
     }
 
-    return ok({ username: target, langganan: list });
+    return ok({ username: target, langganan: list, switch: await bacaSwitchFitur(client) });
   });
 }
 
@@ -440,11 +441,55 @@ export async function adminLanggananCabutManual(body: Record<string, unknown>): 
   }
 }
 
+export async function adminPengaturanAmbil(body: Record<string, unknown>): Promise<ApiEnvelope> {
+  const auth = await requireAuth(body, ['pemilik_admin']);
+  if (!auth.ok) return err(auth.code, auth.message);
+
+  return withTransaction<ApiEnvelope>(async (client) => {
+    return ok({ switch: await bacaSwitchFitur(client) });
+  });
+}
+
+export async function adminPengaturanUbah(body: Record<string, unknown>): Promise<ApiEnvelope> {
+  const auth = await requireAuth(body, ['pemilik_admin']);
+  if (!auth.ok) return err(auth.code, auth.message);
+
+  const admin = auth.ctx.session.username;
+  const kunci = body.kunci;
+  const nilai = body.nilai;
+
+  const whitelist = ['switch_custom', 'switch_uts', 'switch_uas', 'switch_tka'];
+  if (typeof kunci !== 'string' || !whitelist.includes(kunci) || typeof nilai !== 'boolean') {
+    return err('VALIDATION', 'Kunci pengaturan atau nilai tidak valid.');
+  }
+
+  return withTransaction<ApiEnvelope>(async (client) => {
+    await client.query(
+      `INSERT INTO pengaturan (kunci, nilai, diperbarui_oleh, diperbarui_pada)
+       VALUES ($1, $2::jsonb, $3, now())
+       ON CONFLICT (kunci) DO UPDATE SET nilai = EXCLUDED.nilai,
+         diperbarui_oleh = EXCLUDED.diperbarui_oleh, diperbarui_pada = now()`,
+      [kunci, JSON.stringify(nilai), admin],
+    );
+
+    await auditTx(
+      client,
+      admin,
+      'pengaturan_diubah',
+      `switch ${kunci} diubah menjadi ${nilai ? 'nyala' : 'mati'} oleh ${admin}`,
+    );
+
+    return ok({ switch: await bacaSwitchFitur(client) });
+  });
+}
+
 export const langgananHandlers = {
   'langganan.status': langgananStatus,
   'admin.langganan.aktifkan': adminLanggananAktifkan,
   'admin.langganan.beriManual': adminLanggananBeriManual,
   'admin.langganan.cabutManual': adminLanggananCabutManual,
+  'admin.pengaturan.ambil': adminPengaturanAmbil,
+  'admin.pengaturan.ubah': adminPengaturanUbah,
 };
 
 export type LanggananAction = keyof typeof langgananHandlers;

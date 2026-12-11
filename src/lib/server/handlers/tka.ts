@@ -187,7 +187,7 @@ export const tkaHandlers: Record<TkaAction, (body: Body) => Promise<ApiEnvelope>
     const username = auth.ctx.session.username;
 
     const gate = await withTransaction(async (client) =>
-      butuhPremium(client, username, 'K6', { tka: true }),
+      butuhPremium(client, username, 'K6', { tka: true, fitur: 'tka' }),
     );
     if (!gate.boleh) {
       return err(
@@ -242,7 +242,7 @@ export const tkaHandlers: Record<TkaAction, (body: Body) => Promise<ApiEnvelope>
     const username = auth.ctx.session.username;
 
     const gate = await withTransaction(async (client) =>
-      butuhPremium(client, username, 'K6', { tka: true }),
+      butuhPremium(client, username, 'K6', { tka: true, fitur: 'tka' }),
     );
     if (!gate.boleh) {
       return err(
@@ -357,7 +357,7 @@ export const tkaHandlers: Record<TkaAction, (body: Body) => Promise<ApiEnvelope>
     const username = auth.ctx.session.username;
 
     const gate = await withTransaction(async (client) =>
-      butuhPremium(client, username, 'K6', { tka: true }),
+      butuhPremium(client, username, 'K6', { tka: true, fitur: 'tka' }),
     );
     if (!gate.boleh) {
       return err(
