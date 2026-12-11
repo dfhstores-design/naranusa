@@ -30,7 +30,7 @@ type LanggananEntry = {
   trial_tersisa_hari?: number;
   habis_pada?: string | null;
 };
-type LanggananResponse = { ok: boolean; username?: string; langganan: LanggananEntry[] };
+type LanggananResponse = { ok: boolean; username?: string; langganan: LanggananEntry[]; switch?: { custom?: boolean; uts?: boolean; uas?: boolean; tka?: boolean } };
 
 const subjectIcons = {
   matematika: Calculator,
@@ -58,6 +58,7 @@ function DashboardContent() {
   const [pickerOpen, setPickerOpen] = useState(false);
   const [jenjangBaru, setJenjangBaru] = useState<number | null>(null);
   const [langganan, setLangganan] = useState<LanggananEntry[]>([]);
+  const [switchFitur, setSwitchFitur] = useState<{ custom?: boolean; uts?: boolean; uas?: boolean; tka?: boolean }>({});
 
   useEffect(() => {
     let active = true;
@@ -71,7 +72,10 @@ function DashboardContent() {
       if (!active) return;
       setCatalog(subjects);
       setProgress(progressResult.progress);
-      if (langgananResult?.ok) setLangganan(langgananResult.langganan);
+      if (langgananResult?.ok) {
+        setLangganan(langgananResult.langganan);
+        setSwitchFitur(langgananResult.switch || {});
+      }
     }).catch((reason: unknown) => {
       if (active) setError(reason instanceof Error ? reason.message : "Belum bisa memuat data belajar.");
     }).finally(() => { if (active) setBusy(false); });
@@ -102,9 +106,10 @@ function DashboardContent() {
   const isKelas6 = jenjang === 6;
   const langgananEntry = langganan.find((item) => item.jenjang === (isKelas6 ? "K6" : "K4")) || null;
   const langgananK6 = langganan.find((item) => item.jenjang === "K6") || null;
-  const tkaTerkunciK6 = !!langgananK6 && !langgananK6.tka && langgananK6.status === "habis";
+  const tkaTerkunciK6 = !!switchFitur.tka && !!langgananK6 && !langgananK6.tka && langgananK6.status === "habis";
   const trialTersediaK6 = !!langgananK6 && !langgananK6.premium && langgananK6.status === "gratis";
-  const bannerText = langgananEntry
+  const adaSwitchAktif = !!(switchFitur.custom || switchFitur.uts || switchFitur.uas || switchFitur.tka);
+  const bannerText = adaSwitchAktif && langgananEntry
     ? langgananEntry.dalam_tenggang
       ? (langgananEntry.peringatan || "")
       : langgananEntry.status === "trial"
@@ -143,7 +148,7 @@ function DashboardContent() {
         <div className="kelas6-card-head">
           <div className="kelas6-card-heading">
             <span className="kelas6-icon" aria-hidden="true"><NotebookPen size={26} strokeWidth={2.25} /></span>
-            <h3>Simulasi TKA<span className="home-new-badge" aria-label="Uji coba">Uji coba</span>{trialTersediaK6 && <span className="home-new-badge">Trial 7 hari</span>}</h3>
+            <h3>Simulasi TKA<span className="home-new-badge" aria-label="Uji coba">Uji coba</span>{switchFitur.tka && trialTersediaK6 && <span className="home-new-badge">Trial 7 hari</span>}</h3>
           </div>
           <p className="kelas6-sim-desc">Latihan ujian seperti aslinya: 30 soal, 75 menit.</p>
           <div className="kelas6-sim-meta">
