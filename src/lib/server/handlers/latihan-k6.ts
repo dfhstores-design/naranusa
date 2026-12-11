@@ -3,7 +3,7 @@ import { ok, err } from '../errors.ts';
 import type { ApiEnvelope } from '../errors.ts';
 import { query, withTransaction } from '../db.ts';
 import { requireAuth } from '../auth.ts';
-import { butuhPremium } from '../premium.ts';
+import { butuhPremium, perluPremiumLatihan } from '../premium.ts';
 import type { PoolClient } from 'pg';
 import {
   isianJawabanBenar,
@@ -1087,16 +1087,6 @@ async function latihanGetPaket(body: Body): Promise<ApiEnvelope> {
   if (!authResult.ok) return err(authResult.code, authResult.message);
   const username = authResult.ctx.session.username;
 
-  const gate = await withTransaction(async (client) =>
-    butuhPremium(client, username, 'K6'),
-  );
-  if (!gate.boleh) {
-    return err(
-      'PREMIUM_REQUIRED',
-      'Fitur ini berbayar untuk Kelas 6. Masa trial 7 hari kamu sudah habis \u2014 minta wali untuk berlangganan.',
-    );
-  }
-
   const mapel = body.mapel;
   if (mapel !== 'mtk' && mapel !== 'bi') {
     return err('VALIDATION', 'mapel harus "mtk" atau "bi".');
@@ -1105,6 +1095,17 @@ async function latihanGetPaket(body: Body): Promise<ApiEnvelope> {
   let mode = body.mode;
   if (mode === undefined || mode === null || mode === '') mode = 'per-bab';
   else if (typeof mode !== 'string') return err('VALIDATION', 'mode harus string.');
+
+  if (
+    mode !== 'per-bab' &&
+    mode !== 'perbab' &&
+    mode !== 'uts-ganjil' &&
+    mode !== 'uas-ganjil' &&
+    mode !== 'uts-genap' &&
+    mode !== 'uas-genap'
+  ) {
+    return err('VALIDATION', 'mode tidak valid.');
+  }
 
   const babInputRaw = body.bab;
   if (!Array.isArray(babInputRaw) || babInputRaw.length === 0) {
@@ -1134,6 +1135,18 @@ async function latihanGetPaket(body: Body): Promise<ApiEnvelope> {
   for (const judul of babDipilih) {
     if (!bank.perBab[judul]) {
       return err('VALIDATION', 'Bab tidak dikenal: ' + judul);
+    }
+  }
+
+  if (perluPremiumLatihan(mode as string, babDipilih.length)) {
+    const gate = await withTransaction(async (client) =>
+      butuhPremium(client, username, 'K6'),
+    );
+    if (!gate.boleh) {
+      return err(
+        'PREMIUM_REQUIRED',
+        'Fitur ini berbayar untuk Kelas 6. Masa trial 7 hari kamu sudah habis \u2014 minta wali untuk berlangganan.',
+      );
     }
   }
 
@@ -1226,16 +1239,6 @@ async function latihanSubmit(body: Body): Promise<ApiEnvelope> {
   if (!authResult.ok) return err(authResult.code, authResult.message);
   const username = authResult.ctx.session.username;
 
-  const gate = await withTransaction(async (client) =>
-    butuhPremium(client, username, 'K6'),
-  );
-  if (!gate.boleh) {
-    return err(
-      'PREMIUM_REQUIRED',
-      'Fitur ini berbayar untuk Kelas 6. Masa trial 7 hari kamu sudah habis \u2014 minta wali untuk berlangganan.',
-    );
-  }
-
   const attemptId = body.attemptId;
   if (typeof attemptId !== 'string' || !attemptId) {
     return err('VALIDATION', 'attemptId wajib diisi.');
@@ -1274,6 +1277,28 @@ async function latihanSubmit(body: Body): Promise<ApiEnvelope> {
 
       if (!paket || !Array.isArray(paket.questions) || paket.questions.length === 0) {
         return err('INTERNAL', 'Data paket tidak lengkap. Hubungi admin.');
+      }
+
+      const topikSet = new Set<string>();
+      const babPaket = (paket as { bab?: unknown }).bab;
+      if (Array.isArray(babPaket) && babPaket.length > 0) {
+        for (const b of babPaket) {
+          if (typeof b === 'string' && b) topikSet.add(b);
+        }
+      } else {
+        for (const q of paket.questions) {
+          const b = (q as unknown as { bab?: unknown }).bab;
+          if (typeof b === 'string' && b) topikSet.add(b);
+        }
+      }
+      if (perluPremiumLatihan(paket.mode ?? 'per-bab', topikSet.size)) {
+        const gate = await butuhPremium(client, username, 'K6');
+        if (!gate.boleh) {
+          return err(
+            'PREMIUM_REQUIRED',
+            'Fitur ini berbayar untuk Kelas 6. Masa trial 7 hari kamu sudah habis \u2014 minta wali untuk berlangganan.',
+          );
+        }
       }
 
       const total = paket.questions.length;

@@ -1,7 +1,7 @@
 import { err, ok, type ApiEnvelope } from '../errors.ts';
 import { query, withTransaction } from '../db.ts';
 import { requireAuth } from '../auth.ts';
-import { butuhPremium } from '../premium.ts';
+import { butuhPremium, perluPremiumLatihan } from '../premium.ts';
 import { SUBJECT_IDS, TOPICS } from '../data/topics.ts';
 
 // ========== Tipe internal ==========
@@ -555,16 +555,6 @@ export async function latihanGetPaketK4(
   if (!authResult.ok) return err(authResult.code, authResult.message);
   const username = authResult.ctx.session.username;
 
-  const gate = await withTransaction(async (client) =>
-    butuhPremium(client, username, 'K4'),
-  );
-  if (!gate.boleh) {
-    return err(
-      'PREMIUM_REQUIRED',
-      'Fitur ini berbayar untuk Kelas 4. Masa trial 7 hari kamu sudah habis \u2014 minta wali untuk berlangganan.',
-    );
-  }
-
   const subjectId = body.subjectId;
   if (typeof subjectId !== 'string' || !SUBJECT_IDS.includes(subjectId)) {
     return err('VALIDATION', 'subjectId tidak valid.');
@@ -628,6 +618,19 @@ export async function latihanGetPaketK4(
     mode = m;
   }
   const filterErlangga = mode !== '';
+
+  const topikDistinct = new Set(entriDiminta.map((ent) => ent.topicId));
+  if (perluPremiumLatihan(mode, topikDistinct.size)) {
+    const gate = await withTransaction(async (client) =>
+      butuhPremium(client, username, 'K4'),
+    );
+    if (!gate.boleh) {
+      return err(
+        'PREMIUM_REQUIRED',
+        'Fitur ini berbayar untuk Kelas 4. Masa trial 7 hari kamu sudah habis \u2014 minta wali untuk berlangganan.',
+      );
+    }
+  }
 
   const bank = await bacaBankK4(subjectId);
 
@@ -844,16 +847,6 @@ export async function latihanKumpulK4(
   if (!authResult.ok) return err(authResult.code, authResult.message);
   const username = authResult.ctx.session.username;
 
-  const gate = await withTransaction(async (client) =>
-    butuhPremium(client, username, 'K4'),
-  );
-  if (!gate.boleh) {
-    return err(
-      'PREMIUM_REQUIRED',
-      'Fitur ini berbayar untuk Kelas 4. Masa trial 7 hari kamu sudah habis \u2014 minta wali untuk berlangganan.',
-    );
-  }
-
   const subjectId = body.subjectId;
   if (typeof subjectId !== 'string' || !SUBJECT_IDS.includes(subjectId)) {
     return err('VALIDATION', 'subjectId tidak dikenal.');
@@ -883,6 +876,23 @@ export async function latihanKumpulK4(
   const waktuMap = normalisasiWaktu(body.waktu, durasiDetik);
 
   const byId = await bacaSoalByIds(questionIds as string[]);
+
+  const topikDistinctKumpulK4 = new Set<string>();
+  for (const qid of questionIds as string[]) {
+    const row = byId.get(qid);
+    if (row?.topic_id) topikDistinctKumpulK4.add(row.topic_id);
+  }
+  if (topikDistinctKumpulK4.size > 1) {
+    const gate = await withTransaction(async (client) =>
+      butuhPremium(client, username, 'K4'),
+    );
+    if (!gate.boleh) {
+      return err(
+        'PREMIUM_REQUIRED',
+        'Fitur ini berbayar untuk Kelas 4. Masa trial 7 hari kamu sudah habis \u2014 minta wali untuk berlangganan.',
+      );
+    }
+  }
 
   const hasil: HasilKumpulK4[] = [];
   const perTopikUrut: string[] = [];
@@ -1051,16 +1061,6 @@ export async function latihanKumpul(
   if (!authResult.ok) return err(authResult.code, authResult.message);
   const username = authResult.ctx.session.username;
 
-  const gate = await withTransaction(async (client) =>
-    butuhPremium(client, username, 'K4'),
-  );
-  if (!gate.boleh) {
-    return err(
-      'PREMIUM_REQUIRED',
-      'Fitur ini berbayar untuk Kelas 4. Masa trial 7 hari kamu sudah habis \u2014 minta wali untuk berlangganan.',
-    );
-  }
-
   const questionIds = body.questionIds;
   if (!Array.isArray(questionIds) || questionIds.length === 0) {
     return err('VALIDATION', 'questionIds wajib array berisi minimal satu soal.');
@@ -1085,6 +1085,24 @@ export async function latihanKumpul(
   const waktuMap = normalisasiWaktu(body.waktu, durasiDetik);
 
   const byId = await bacaSoalByIds(questionIds as string[]);
+
+  const topikSet = new Set<string>();
+  for (const qid of questionIds as string[]) {
+    const row = byId.get(qid);
+    const topik = row?.topic_id;
+    if (typeof topik === 'string' && topik) topikSet.add(topik);
+  }
+  if (perluPremiumLatihan('', topikSet.size)) {
+    const gate = await withTransaction(async (client) =>
+      butuhPremium(client, username, 'K4'),
+    );
+    if (!gate.boleh) {
+      return err(
+        'PREMIUM_REQUIRED',
+        'Fitur ini berbayar untuk Kelas 4. Masa trial 7 hari kamu sudah habis \u2014 minta wali untuk berlangganan.',
+      );
+    }
+  }
 
   const hasil: HasilKumpulK4[] = [];
   const perTopikUrut: string[] = [];
