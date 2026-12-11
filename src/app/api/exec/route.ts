@@ -9,9 +9,10 @@ import { langgananHandlers, type LanggananAction } from '@/lib/server/handlers/l
 import { tandaiHandlers, type TandaiAction } from '@/lib/server/handlers/tandai';
 import { adminSoalHandlers, type AdminSoalAction } from '@/lib/server/handlers/admin-soal';
 import { adminAkunHandlers, type AdminAkunAction } from '@/lib/server/handlers/admin-akun';
+import { pendaftaranHandlers, type PendaftaranAction } from '@/lib/server/handlers/pendaftaran';
 import { err, type ApiEnvelope } from '@/lib/server/errors';
 
-type Action = AuthAction | LatihanAction | LatihanK6Action | LatihanIntiAction | TkaAction | TandaiAction | AdminSoalAction | AdminAkunAction | LanggananAction;
+type Action = AuthAction | LatihanAction | LatihanK6Action | LatihanIntiAction | TkaAction | TandaiAction | AdminSoalAction | AdminAkunAction | LanggananAction | PendaftaranAction;
 
 const handlers: Record<string, (b: Record<string, unknown>) => Promise<ApiEnvelope>> = {
   ...authHandlers,
@@ -23,6 +24,7 @@ const handlers: Record<string, (b: Record<string, unknown>) => Promise<ApiEnvelo
   ...adminSoalHandlers,
   ...adminAkunHandlers,
   ...langgananHandlers,
+  ...pendaftaranHandlers,
 };
 
 export const runtime = 'nodejs';
@@ -63,6 +65,10 @@ export async function POST(req: Request): Promise<Response> {
     return NextResponse.json(err('BAD_REQUEST', 'Badan permintaan bukan JSON yang valid.'), { headers: cors });
   }
   const action = typeof body?.action === 'string' ? body.action : '';
+  // IP pemanggil untuk rate limit server (Slice 2A): entri pertama
+  // x-forwarded-for bila ada, fallback '-'. Handler membaca body._ip.
+  const forwarded = req.headers.get('x-forwarded-for') ?? '';
+  body._ip = forwarded.split(',')[0]?.trim() || '-';
   const handler = handlers[action as Action];
   if (!handler) {
     return NextResponse.json(err('BAD_REQUEST', 'action tidak dikenal.'), { headers: cors });
