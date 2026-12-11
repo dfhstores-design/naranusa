@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { ArrowLeft, ArrowRight, BadgeCheck, BookOpen, Check, Clock, Flag, Globe2, Heart, Star, X } from "lucide-react";
 import AppShell, { useSessionUser } from "@/components/app-shell";
@@ -80,6 +81,7 @@ export default function QuizScreen() {
 }
 
 function QuizContent() {
+  const router = useRouter();
   const user = useSessionUser();
   const [topicId, setTopicId] = useState("");
   const [mode, setMode] = useState<QuizMode>("topic");
@@ -454,7 +456,9 @@ function QuizContent() {
 
   function tutupSesi() {
     if (typeof window !== "undefined" && !window.confirm("Keluar? Jawaban yang belum dikumpulkan akan hilang.")) return;
-    window.location.assign(topic ? `/mapel/${topic.subjectId}` : "/");
+    // Pakai router (basePath-aware) — window.location.assign("/mapel/...")
+    // mengabaikan basePath /naranusa dan mendarat di 404 (11 Des 2026).
+    router.push(topic ? `/mapel/${topic.subjectId}` : "/");
   }
 
   const hasilItemMap = useMemo(() => {
