@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
-import { ArrowRight, Check, X } from "lucide-react";
+import { ArrowRight, Check, Lock, X } from "lucide-react";
 import AppShell, { useSessionUser } from "@/components/app-shell";
 import {
   ApiError,
@@ -118,9 +118,32 @@ function LatihanContent({ mapel }: { mapel: "mtk" | "bi" }) {
   const [babTerpilih, setBabTerpilih] = useState<string[]>([]);
   const [konfigurasi, setKonfigurasi] = useState<Konfigurasi | null>(null);
 
+  // Status langganan K6 — hanya untuk tampilan kunci/trial; server tetap penegak.
+  const [statusK6, setStatusK6] = useState<{
+    jenjang: string;
+    status: string;
+    premium: boolean;
+    trial_tersisa_hari?: number;
+  } | null>(null);
+  const [lockMsg, setLockMsg] = useState("");
+
+  const terkunciPremium = !!statusK6 && !statusK6.premium && statusK6.status === "habis";
+  const trialTersedia = !!statusK6 && !statusK6.premium && statusK6.status === "gratis";
+  const pilihanBerbayar = !!presetAktif || babTerpilih.length > 1;
+  const jumlahTerkunci = terkunciPremium && pilihanBerbayar;
+  const kunciCampurBab = terkunciPremium && babTerpilih.length > 1;
+  const PESAN_KUNCI = "Fitur ini berbayar. Minta wali untuk berlangganan, ya.";
+  const PESAN_KUNCI_CAMPUR = "Latihan campur lebih dari satu bab adalah fitur berbayar. Pilih satu bab untuk latihan gratis, atau minta wali berlangganan.";
+
+  // Pesan kunci dikosongkan saat langkah/mode/bab berubah.
+  useEffect(() => {
+    setLockMsg("");
+  }, [langkah, modePilih, babTerpilih]);
+
   useEffect(() => {
     readGasStagingFromUrl();
     void muatTopik();
+    void muatStatusLangganan();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -205,6 +228,32 @@ function LatihanContent({ mapel }: { mapel: "mtk" | "bi" }) {
     }
   }
 
+  async function muatStatusLangganan() {
+    const token = readSessionToken();
+    if (!token) return;
+    try {
+      const response = await gasAction<{
+        ok: boolean;
+        username?: string;
+        langganan: Array<{
+          jenjang: string;
+          status: string;
+          premium: boolean;
+          trial_tersisa_hari?: number;
+        }>;
+      }>("langganan.status", { token });
+      const k6 = (response?.langganan ?? []).find((s) => s.jenjang === "K6") ?? null;
+      setStatusK6(k6 ? {
+        jenjang: k6.jenjang,
+        status: k6.status,
+        premium: k6.premium,
+        trial_tersisa_hari: k6.trial_tersisa_hari,
+      } : null);
+    } catch {
+      // Abaikan: kalau status gagal dimuat, server tetap penegak aturan.
+    }
+  }
+
   async function mulaiLatihan(konfig: Konfigurasi) {
     if (busyPaket) return;
     const token = readSessionToken();
@@ -236,7 +285,11 @@ function LatihanContent({ mapel }: { mapel: "mtk" | "bi" }) {
       setElapsedDetik(0);
       setFase("mengerjakan");
     } catch (reason) {
-      if (reason instanceof ApiError && reason.code === "NETWORK") {
+      if (reason instanceof ApiError && reason.code === "PREMIUM_REQUIRED") {
+        const pesanServer = (reason as { message?: string }).message;
+        setLockMsg(pesanServer || PESAN_KUNCI);
+        setFase("pilih");
+      } else if (reason instanceof ApiError && reason.code === "NETWORK") {
         setNetworkError(true);
         setError("Latihan butuh internet. Periksa internet, lalu coba lagi.");
       } else {
@@ -471,6 +524,7 @@ function LatihanContent({ mapel }: { mapel: "mtk" | "bi" }) {
 
         {networkError && kartuInternet}
         {error && !networkError && <div className="notice" role="alert">{error}</div>}
+        {lockMsg && <div className="notice" role="status">{lockMsg}</div>}
         {busyTopik && !topik && <p className="tka-empty">Memuat daftar latihan…</p>}
 
         {topik && (
@@ -515,11 +569,16 @@ function LatihanContent({ mapel }: { mapel: "mtk" | "bi" }) {
             type="button"
             className="latihan-topik-btn"
             disabled={busyPaket}
-            onClick={() => { setModePilih("ujian"); }}
+            aria-disabled={terkunciPremium || undefined}
+            style={terkunciPremium ? { opacity: 0.55, filter: "grayscale(1)" } : undefined}
+            onClick={() => {
+              if (terkunciPremium) { setLockMsg(PESAN_KUNCI); return; }
+              setModePilih("ujian");
+            }}
             aria-pressed={modePilih === "ujian"}
           >
-            <span>Latihan ujian<small style={{ display: "block", fontWeight: 400, color: "var(--color-text-muted, #6b7280)" }}>Latihan seperti UTS/UAS dengan bab yang sudah ditentukan.</small></span>
-            <ArrowRight size={18} aria-hidden="true" />
+            <span>Latihan ujian{trialTersedia && <small style={{ display: "block", fontWeight: 600, color: "var(--color-text-muted, #6b7280)" }}>Trial 7 hari</small>}<small style={{ display: "block", fontWeight: 400, color: "var(--color-text-muted, #6b7280)" }}>Latihan seperti UTS/UAS dengan bab yang sudah ditentukan.</small></span>
+            {terkunciPremium ? <Lock size={18} aria-hidden="true" /> : <ArrowRight size={18} aria-hidden="true" />}
           </button>
         </div>}
 
@@ -544,8 +603,13 @@ function LatihanContent({ mapel }: { mapel: "mtk" | "bi" }) {
               type="button"
               className="button primary"
               disabled={busyPaket || babTerpilih.length === 0}
-              onClick={() => setLangkah("jumlah")}
-            >Lanjut <ArrowRight size={18} /></button>
+              aria-disabled={kunciCampurBab || undefined}
+              style={kunciCampurBab ? { opacity: 0.55, filter: "grayscale(1)" } : undefined}
+              onClick={() => {
+                if (kunciCampurBab) { setLockMsg(PESAN_KUNCI_CAMPUR); return; }
+                setLangkah("jumlah");
+              }}
+            >Lanjut {kunciCampurBab ? <Lock size={18} /> : <ArrowRight size={18} />}</button>
           </div>
         </div>}
 
@@ -555,13 +619,18 @@ function LatihanContent({ mapel }: { mapel: "mtk" | "bi" }) {
           {presetBukuAktif.length === 0 && <p className="tka-empty">Belum ada ujian untuk buku ini.</p>}
           {presetBukuAktif.map((mode: LatihanMode) => {
             const terkunci = mode.jumlah === 0;
+            const terkunciPaket = terkunciPremium && !terkunci;
             return <div key={`${mode.id}::${mode.bab.join("|")}`} className="latihan-topik-bab">
               <button
                 type="button"
                 className="latihan-topik-btn"
                 disabled={busyPaket || terkunci}
-                aria-disabled={terkunci}
-                onClick={() => bukaPreset({ mode: mode.id, judul: mode.label, bab: mode.bab, jumlah: mode.jumlah })}
+                aria-disabled={terkunci || terkunciPaket}
+                style={terkunciPaket ? { opacity: 0.55, filter: "grayscale(1)" } : undefined}
+                onClick={() => {
+                  if (terkunciPaket) { setLockMsg(PESAN_KUNCI); return; }
+                  bukaPreset({ mode: mode.id, judul: mode.label, bab: mode.bab, jumlah: mode.jumlah });
+                }}
               >
                 <span>
                   {mode.label}
@@ -572,7 +641,7 @@ function LatihanContent({ mapel }: { mapel: "mtk" | "bi" }) {
                     {terkunci ? "Belum ada soal — segera hadir" : `${mode.jumlah} soal`}
                   </small>
                 </span>
-                {!terkunci && <ArrowRight size={18} aria-hidden="true" />}
+                {terkunciPaket ? <Lock size={18} aria-hidden="true" /> : (!terkunci && <ArrowRight size={18} aria-hidden="true" />)}
               </button>
             </div>;
           })}
@@ -602,7 +671,15 @@ function LatihanContent({ mapel }: { mapel: "mtk" | "bi" }) {
                   type="button"
                   className="latihan-topik-btn"
                   disabled={busyPaket}
-                  onClick={() => konfirmasiJumlah(jumlah)}
+                  aria-disabled={jumlahTerkunci || undefined}
+                  style={jumlahTerkunci ? { opacity: 0.55, filter: "grayscale(1)" } : undefined}
+                  onClick={() => {
+                    if (jumlahTerkunci) {
+                      setLockMsg(!presetAktif && babTerpilih.length > 1 ? PESAN_KUNCI_CAMPUR : PESAN_KUNCI);
+                      return;
+                    }
+                    konfirmasiJumlah(jumlah);
+                  }}
                 >
                   <span>
                     {jumlah} soal
@@ -610,7 +687,7 @@ function LatihanContent({ mapel }: { mapel: "mtk" | "bi" }) {
                       Soal yang ada {pool} — semuanya dikasih ya
                     </small>}
                   </span>
-                  <ArrowRight size={18} aria-hidden="true" />
+                  {jumlahTerkunci ? <Lock size={18} aria-hidden="true" /> : <ArrowRight size={18} aria-hidden="true" />}
                 </button>;
               })}
             </div>;

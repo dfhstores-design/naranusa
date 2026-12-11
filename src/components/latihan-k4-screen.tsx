@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import AppShell from "@/components/app-shell";
 import {
   gasAction,
+  ApiError,
   readGasStagingFromUrl,
   type AnswerRecorded,
   type LatihanK4Topik,
@@ -14,6 +15,7 @@ import {
   type LatihanKumpulK4Result,
 } from "@/lib/api";
 import { readSessionToken } from "@/lib/session";
+import { Lock } from "lucide-react";
 
 type Jawaban = { choice?: number; answer?: string; topicId: string };
 type TampilanHasil = "ringkasan" | "bahas";
@@ -103,6 +105,16 @@ function LatihanK4Content({ subjectId }: { subjectId: string }) {
   const [checkedTopics, setCheckedTopics] = useState<Record<string, boolean>>({});
   const [jumlah, setJumlah] = useState<Jumlah>(10);
 
+  // Status langganan K4 (gagal fetch = abaikan; server tetap penegak)
+  const [langgananK4, setLanggananK4] = useState<{
+    jenjang?: string;
+    status?: string;
+    premium?: boolean;
+    trial_tersisa_hari?: number | null;
+  } | null>(null);
+  // Pesan kunci yang tampil di area picker
+  const [lockMsg, setLockMsg] = useState("");
+
   // Data player
   const [paket, setPaket] = useState<LatihanK4Paket | null>(null);
   const [soalIndex, setSoalIndex] = useState(0);
@@ -148,9 +160,10 @@ function LatihanK4Content({ subjectId }: { subjectId: string }) {
       .then((data) => {
         if (abort) return;
         setTopik(data);
-        // default: semua topik dicentang
+        // default: hanya topik pertama dicentang (jalur gratis)
         const init: Record<string, boolean> = {};
-        for (const bab of data.bab) for (const t2 of bab.topik) init[t2.topicId] = true;
+        const firstTopicId = data.bab[0]?.topik[0]?.topicId;
+        if (firstTopicId) init[firstTopicId] = true;
         setCheckedTopics(init);
         setPhase({ kind: "picker" });
       })
@@ -163,6 +176,34 @@ function LatihanK4Content({ subjectId }: { subjectId: string }) {
       abort = true;
     };
   }, [subjectId, muatUlang]);
+
+  // Muat status langganan (K4). Gagal = abaikan (tidak memblokir layar).
+  useEffect(() => {
+    if (!token) return;
+    let abort = false;
+    gasAction<{
+      ok: boolean;
+      username?: string;
+      langganan?: Array<{
+        jenjang: string;
+        status?: string;
+        premium?: boolean;
+        trial_tersisa_hari?: number | null;
+      }>;
+    }>("langganan.status", { token })
+      .then((data) => {
+        if (abort) return;
+        const k4 = (data?.langganan ?? []).find((x) => x.jenjang === "K4") ?? null;
+        setLanggananK4(k4);
+      })
+      .catch(() => {
+        if (abort) return;
+        setLanggananK4(null);
+      });
+    return () => {
+      abort = true;
+    };
+  }, [token]);
 
   // Timer count-up selama fase player
   useEffect(() => {
@@ -232,6 +273,20 @@ function LatihanK4Content({ subjectId }: { subjectId: string }) {
       modeVal = preset.id;
     }
 
+    // Gerbang tampilan: preset / campur >1 topik = berbayar.
+    const st = langgananK4;
+    const terkunciSekarang = !!st && !st.premium && st.status === "habis";
+    const berbayar = mode !== "per-bab" || topicIds.length > 1;
+    if (berbayar && terkunciSekarang) {
+      setLockMsg(
+        mode === "per-bab"
+          ? "Latihan campur lebih dari satu topik adalah fitur berbayar. Pilih satu topik untuk latihan gratis, atau minta wali berlangganan."
+          : "Fitur ini berbayar. Minta wali untuk berlangganan, ya."
+      );
+      return;
+    }
+    setLockMsg("");
+
     setPhase({ kind: "loading-paket" });
     try {
       const data = await gasAction<LatihanK4Paket>("latihan.getPaketK4", {
@@ -246,10 +301,15 @@ function LatihanK4Content({ subjectId }: { subjectId: string }) {
       setPaketMulaiAt(Date.now());
       setPhase({ kind: "player" });
     } catch (err: unknown) {
+      if (err instanceof ApiError && err.code === "PREMIUM_REQUIRED") {
+        setLockMsg(err.message || "Fitur ini berbayar. Minta wali untuk berlangganan, ya.");
+        setPhase({ kind: "picker" });
+        return;
+      }
       const msg = err instanceof Error ? err.message : "Gagal memuat paket";
       setPhase({ kind: "error", message: msg });
     }
-  }, [topik, mode, checkedTopics, presetModes, token, subjectId, jumlah, resetPaketState]);
+  }, [topik, mode, checkedTopics, presetModes, token, subjectId, jumlah, resetPaketState, langgananK4]);
 
   const soal: LatihanK4Question | null =
     paket && paket.questions.length > 0
@@ -451,6 +511,12 @@ function LatihanK4Content({ subjectId }: { subjectId: string }) {
   }
 
   if (phase.kind === "picker" && topik) {
+    const stK4 = langgananK4;
+    const terkunciPremium = !!stK4 && !stK4.premium && stK4.status === "habis";
+    const trialTersedia = !!stK4 && !stK4.premium && stK4.status === "gratis";
+    const jumlahDicentang = Object.values(checkedTopics).filter(Boolean).length;
+    const berbayarSekarang = mode !== "per-bab" || jumlahDicentang > 1;
+    const tombolTerkunci = berbayarSekarang && terkunciPremium;
     return (
       <main className="mx-auto max-w-3xl p-6">
         <h1 className="text-xl font-semibold">Latihan Kelas 4</h1>
@@ -465,20 +531,41 @@ function LatihanK4Content({ subjectId }: { subjectId: string }) {
                 name="mode"
                 className="mr-1 align-middle"
                 checked={mode === "per-bab"}
-                onChange={() => setMode("per-bab")}
+                onChange={() => {
+                  setMode("per-bab");
+                  setLockMsg("");
+                }}
               />
               Per-bab (pilih topik)
             </label>
             {presetModes.map((m) => (
-              <label key={m.id} className={`cursor-pointer rounded-lg border px-3 py-1.5 text-sm ${mode === m.id ? "border-emerald-600 bg-emerald-50 text-emerald-800" : "border-slate-300"}`}>
+              <label
+                key={m.id}
+                className={`rounded-lg border px-3 py-1.5 text-sm ${terkunciPremium ? "cursor-not-allowed border-slate-200 text-slate-400 opacity-60" : mode === m.id ? "cursor-pointer border-emerald-600 bg-emerald-50 text-emerald-800" : "cursor-pointer border-slate-300"}`}
+                onClick={() => {
+                  if (terkunciPremium) {
+                    setLockMsg("Fitur ini berbayar. Minta wali untuk berlangganan, ya.");
+                  }
+                }}
+              >
                 <input
                   type="radio"
                   name="mode"
                   className="mr-1 align-middle"
                   checked={mode === m.id}
-                  onChange={() => setMode(m.id as PresetId)}
+                  disabled={terkunciPremium}
+                  onChange={() => {
+                    setMode(m.id as PresetId);
+                    setLockMsg("");
+                  }}
                 />
+                {terkunciPremium && <Lock className="mr-1 inline h-3 w-3 align-middle" aria-hidden="true" />}
                 {m.label}
+                {trialTersedia && (
+                  <span className="ml-2 rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-medium text-amber-800">
+                    Trial 7 hari
+                  </span>
+                )}
               </label>
             ))}
           </div>
@@ -499,7 +586,10 @@ function LatihanK4Content({ subjectId }: { subjectId: string }) {
                             <input
                               type="checkbox"
                               checked={!!checkedTopics[t.topicId]}
-                              onChange={() => toggleTopic(t.topicId)}
+                              onChange={() => {
+                                toggleTopic(t.topicId);
+                                setLockMsg("");
+                              }}
                               className="mt-0.5"
                             />
                             <span>
@@ -540,6 +630,15 @@ function LatihanK4Content({ subjectId }: { subjectId: string }) {
           </div>
         </section>
 
+        {lockMsg && (
+          <div
+            role="status"
+            className="mt-4 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-900"
+          >
+            {lockMsg}
+          </div>
+        )}
+
         <div className="mt-4 flex items-center justify-between">
           <p className="text-xs text-slate-500">
             {allTopics.length} topik tersedia untuk mapel {subjectId}.
@@ -547,8 +646,9 @@ function LatihanK4Content({ subjectId }: { subjectId: string }) {
           <button
             type="button"
             onClick={() => void startPaket()}
-            className="rounded-lg bg-emerald-600 px-4 py-2 text-sm font-medium text-white hover:bg-emerald-700"
+            className={`inline-flex items-center gap-1 rounded-lg px-4 py-2 text-sm font-medium ${tombolTerkunci ? "cursor-not-allowed bg-slate-300 text-slate-500" : "bg-emerald-600 text-white hover:bg-emerald-700"}`}
           >
+            {tombolTerkunci && <Lock className="h-4 w-4" aria-hidden="true" />}
             Mulai latihan
           </button>
         </div>

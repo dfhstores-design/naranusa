@@ -14,6 +14,7 @@ import {
   hitungStatus,
   TRIAL_HARI,
   TENGGANG_HARI,
+  perluPremiumLatihan,
 } from '../src/lib/server/premium.ts';
 
 const DB_SCHEMA = process.env.DB_SCHEMA || 'naranusa_staging';
@@ -144,6 +145,17 @@ test('hitungStatus menutup cabang gratis, trial, aktif, tenggang, habis', () => 
   );
 });
 
+test('perluPremiumLatihan: aturan preset dan campur bab', () => {
+  assert.equal(perluPremiumLatihan('uts-ganjil', 1), true);
+  assert.equal(perluPremiumLatihan('uas-genap', 3), true);
+  assert.equal(perluPremiumLatihan('per-bab', 1), false);
+  assert.equal(perluPremiumLatihan('per-bab', 2), true);
+  assert.equal(perluPremiumLatihan('perbab', 1), false);
+  assert.equal(perluPremiumLatihan('perbab', 2), true);
+  assert.equal(perluPremiumLatihan('', 1), false);
+  assert.equal(perluPremiumLatihan('', 2), true);
+});
+
 // =============================================================================
 // DB tests
 // =============================================================================
@@ -181,8 +193,10 @@ dbTest('fitur berbayar terkunci bila trial sudah terpakai dan tidak ada langgana
 
   const res = await latihanHandlers['latihan.getPaketK4']({
     token,
-    mode: '',
-    bab: ['Bab Tidak Ada'],
+    subjectId: 'matematika',
+    jumlah: 10,
+    topicIds: ['mtk-bilangan'],
+    mode: 'uts-ganjil',
   });
 
   assert.equal(res.ok, false);
@@ -199,6 +213,9 @@ dbTest('trial auto-start satu kali', async () => {
 
   const res1 = await latihanHandlers['latihan.getPaketK4']({
     token,
+    subjectId: 'matematika',
+    jumlah: 10,
+    topicIds: ['mtk-bilangan'],
     mode: 'uts-ganjil',
   });
   assert.notEqual(res1.error?.code, 'PREMIUM_REQUIRED');
@@ -225,6 +242,9 @@ dbTest('trial auto-start satu kali', async () => {
 
   const res2 = await latihanHandlers['latihan.getPaketK4']({
     token,
+    subjectId: 'matematika',
+    jumlah: 10,
+    topicIds: ['mtk-bilangan'],
     mode: 'uts-ganjil',
   });
   assert.notEqual(res2.error?.code, 'PREMIUM_REQUIRED');
@@ -248,6 +268,9 @@ dbTest('trial habis tidak dimulai ulang', async () => {
 
   const res = await latihanHandlers['latihan.getPaketK4']({
     token,
+    subjectId: 'matematika',
+    jumlah: 10,
+    topicIds: ['mtk-bilangan'],
     mode: 'uas-genap',
   });
   assert.equal(res.ok, false);
@@ -272,6 +295,9 @@ dbTest('tenggang 3 hari masih memberi akses penuh + peringatan', async () => {
 
   const res = await latihanHandlers['latihan.getPaketK4']({
     token,
+    subjectId: 'matematika',
+    jumlah: 10,
+    topicIds: ['mtk-bilangan'],
     mode: 'uts-ganjil',
   });
   assert.notEqual(res.error?.code, 'PREMIUM_REQUIRED');
@@ -307,8 +333,10 @@ dbTest('flag manual membuka dan cabut manual mengunci kembali', async () => {
 
   const resBuka = await latihanHandlers['latihan.getPaketK4']({
     token: tokenMurid,
-    mode: '',
-    bab: ['Bab Uji'],
+    subjectId: 'matematika',
+    jumlah: 10,
+    topicIds: ['mtk-bilangan'],
+    mode: 'uts-ganjil',
   });
   assert.notEqual(resBuka.error?.code, 'PREMIUM_REQUIRED');
 
@@ -322,8 +350,10 @@ dbTest('flag manual membuka dan cabut manual mengunci kembali', async () => {
 
   const resKunci = await latihanHandlers['latihan.getPaketK4']({
     token: tokenMurid,
-    mode: '',
-    bab: ['Bab Uji'],
+    subjectId: 'matematika',
+    jumlah: 10,
+    topicIds: ['mtk-bilangan'],
+    mode: 'uts-ganjil',
   });
   assert.equal(resKunci.ok, false);
   assert.equal(resKunci.error.code, 'PREMIUM_REQUIRED');
@@ -485,4 +515,24 @@ dbTest('audit aktivasi, beri manual, dan cabut manual tertulis', async () => {
   assert.ok(aksi.includes('langganan_diaktifkan'));
   assert.ok(aksi.includes('premium_manual_diberi'));
   assert.ok(aksi.includes('premium_manual_dicabut'));
+});
+
+dbTest('jalur gratis satu topik tidak membuat baris langganan', async () => {
+  const murid = `${prefix}-gratis-1topik`;
+  const token = await buatAkun(murid, 'murid');
+
+  const res = await latihanHandlers['latihan.getPaketK4']({
+    token,
+    subjectId: 'matematika',
+    jumlah: 10,
+    topicIds: ['mtk-bilangan'],
+    mode: '',
+  });
+  assert.notEqual(res.error?.code, 'PREMIUM_REQUIRED');
+
+  const row = await query(
+    `SELECT count(*) FROM langganan WHERE username = $1 AND jenjang = 'K4'`,
+    [murid],
+  );
+  assert.equal(Number(row.rows[0].count), 0);
 });

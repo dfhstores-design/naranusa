@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { ArrowRight, BookOpen, Calculator, Clock3, Flame, Globe2, Heart, Languages, Monitor, MoonStar, Music, NotebookPen, Volleyball } from "lucide-react";
+import { ArrowRight, BookOpen, Calculator, Clock3, Flame, Globe2, Heart, Languages, Lock, Monitor, MoonStar, Music, NotebookPen, Volleyball } from "lucide-react";
 import Link from "next/link";
 import AppShell, { useSessionUser } from "@/components/app-shell";
 import { CharacterImage } from "@/components/character-art";
@@ -18,6 +18,19 @@ import "@/components/home-approved.css";
 import "@/components/tka.css";
 
 type ProgressResponse = { ok: true; progress: ProgressRow[] };
+
+type LanggananEntry = {
+  jenjang: string;
+  status: string;
+  premium: boolean;
+  via?: string;
+  tka: boolean;
+  dalam_tenggang: boolean;
+  peringatan?: string | null;
+  trial_tersisa_hari?: number;
+  habis_pada?: string | null;
+};
+type LanggananResponse = { ok: boolean; username?: string; langganan: LanggananEntry[] };
 
 const subjectIcons = {
   matematika: Calculator,
@@ -44,6 +57,7 @@ function DashboardContent() {
   const [jenjang, setJenjang] = useState(4);
   const [pickerOpen, setPickerOpen] = useState(false);
   const [jenjangBaru, setJenjangBaru] = useState<number | null>(null);
+  const [langganan, setLangganan] = useState<LanggananEntry[]>([]);
 
   useEffect(() => {
     let active = true;
@@ -52,10 +66,12 @@ function DashboardContent() {
     Promise.all([
       getSubjectsCached(token),
       gasAction<ProgressResponse>("progress.get", { token }),
-    ]).then(([subjects, progressResult]) => {
+      gasAction<LanggananResponse>("langganan.status", { token }).catch(() => null),
+    ]).then(([subjects, progressResult, langgananResult]) => {
       if (!active) return;
       setCatalog(subjects);
       setProgress(progressResult.progress);
+      if (langgananResult?.ok) setLangganan(langgananResult.langganan);
     }).catch((reason: unknown) => {
       if (active) setError(reason instanceof Error ? reason.message : "Belum bisa memuat data belajar.");
     }).finally(() => { if (active) setBusy(false); });
@@ -84,6 +100,17 @@ function DashboardContent() {
   const displayName = user?.nama_tampilan?.trim() || user?.username || "Teman";
 
   const isKelas6 = jenjang === 6;
+  const langgananEntry = langganan.find((item) => item.jenjang === (isKelas6 ? "K6" : "K4")) || null;
+  const langgananK6 = langganan.find((item) => item.jenjang === "K6") || null;
+  const tkaTerkunciK6 = !!langgananK6 && !langgananK6.tka && langgananK6.status === "habis";
+  const trialTersediaK6 = !!langgananK6 && !langgananK6.premium && langgananK6.status === "gratis";
+  const bannerText = langgananEntry
+    ? langgananEntry.dalam_tenggang
+      ? (langgananEntry.peringatan || "")
+      : langgananEntry.status === "trial"
+        ? `Trial Kelas ${jenjang}: sisa ${langgananEntry.trial_tersisa_hari ?? 0} hari. Fitur berbayar terbuka selama trial.`
+        : ""
+    : "";
 
   return <div className="student-alignment student-home home-approved">
     <header className="home-approved-greeting">
@@ -97,6 +124,7 @@ function DashboardContent() {
 
     {pickerOpen && <JenjangPicker username={user?.username} value={jenjang} onChange={pilihJenjang} />}
     {jenjangBaru !== null && <KartuJenjangBaru jenjang={jenjangBaru} onCoba={() => tutupKartuBaru(true)} onNanti={() => tutupKartuBaru(false)} />}
+    {bannerText && <div className="notice" role="status">{bannerText}</div>}
 
     <section className="home-streak-card" aria-label={`Streak ${streak} hari`}>
       <Flame className="home-streak-icon" size={31} fill="currentColor" aria-hidden="true" />
@@ -115,7 +143,7 @@ function DashboardContent() {
         <div className="kelas6-card-head">
           <div className="kelas6-card-heading">
             <span className="kelas6-icon" aria-hidden="true"><NotebookPen size={26} strokeWidth={2.25} /></span>
-            <h3>Simulasi TKA<span className="home-new-badge" aria-label="Uji coba">Uji coba</span></h3>
+            <h3>Simulasi TKA<span className="home-new-badge" aria-label="Uji coba">Uji coba</span>{trialTersediaK6 && <span className="home-new-badge">Trial 7 hari</span>}</h3>
           </div>
           <p className="kelas6-sim-desc">Latihan ujian seperti aslinya: 30 soal, 75 menit.</p>
           <div className="kelas6-sim-meta">
@@ -125,9 +153,19 @@ function DashboardContent() {
           </div>
         </div>
         <div className="kelas6-sim-actions">
-          <Link className="button primary kelas6-sim-button" href="/tka?mapel=mtk">Matematika <ArrowRight size={18} /></Link>
-          <Link className="button primary kelas6-sim-button" href="/tka?mapel=bi">Bahasa Indonesia <ArrowRight size={18} /></Link>
+          {tkaTerkunciK6 ? (
+            <>
+              <Link className="button primary kelas6-sim-button" href="/tka?mapel=mtk" onClick={(e) => e.preventDefault()} style={{ opacity: 0.55, filter: "grayscale(0.6)" }}>Matematika <Lock size={18} /></Link>
+              <Link className="button primary kelas6-sim-button" href="/tka?mapel=bi" onClick={(e) => e.preventDefault()} style={{ opacity: 0.55, filter: "grayscale(0.6)" }}>Bahasa Indonesia <Lock size={18} /></Link>
+            </>
+          ) : (
+            <>
+              <Link className="button primary kelas6-sim-button" href="/tka?mapel=mtk">Matematika <ArrowRight size={18} /></Link>
+              <Link className="button primary kelas6-sim-button" href="/tka?mapel=bi">Bahasa Indonesia <ArrowRight size={18} /></Link>
+            </>
+          )}
         </div>
+        {tkaTerkunciK6 && <p className="kelas6-note" role="status">Fitur ini berbayar. Minta wali untuk berlangganan, ya.</p>}
       </div>
 
       <div className="kelas6-card">
