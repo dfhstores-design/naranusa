@@ -104,6 +104,12 @@ function LatihanK4Content({ subjectId }: { subjectId: string }) {
   const [mode, setMode] = useState<"per-bab" | PresetId>("per-bab");
   const [checkedTopics, setCheckedTopics] = useState<Record<string, boolean>>({});
   const [jumlah, setJumlah] = useState<Jumlah>(10);
+  const [switchFitur, setSwitchFitur] = useState<{
+    custom: boolean;
+    uts: boolean;
+    uas: boolean;
+    tka: boolean;
+  }>({ custom: false, uts: false, uas: false, tka: false });
 
   // Status langganan K4 (gagal fetch = abaikan; server tetap penegak)
   const [langgananK4, setLanggananK4] = useState<{
@@ -114,6 +120,13 @@ function LatihanK4Content({ subjectId }: { subjectId: string }) {
   } | null>(null);
   // Pesan kunci yang tampil di area picker
   const [lockMsg, setLockMsg] = useState("");
+
+  const switchUntukPreset = useCallback(
+    (id: PresetId): boolean => {
+      return id.startsWith("uts-") ? switchFitur.uts : switchFitur.uas;
+    },
+    [switchFitur]
+  );
 
   // Data player
   const [paket, setPaket] = useState<LatihanK4Paket | null>(null);
@@ -190,15 +203,28 @@ function LatihanK4Content({ subjectId }: { subjectId: string }) {
         premium?: boolean;
         trial_tersisa_hari?: number | null;
       }>;
+      switch?: {
+        custom?: boolean;
+        uts?: boolean;
+        uas?: boolean;
+        tka?: boolean;
+      };
     }>("langganan.status", { token })
       .then((data) => {
         if (abort) return;
         const k4 = (data?.langganan ?? []).find((x) => x.jenjang === "K4") ?? null;
         setLanggananK4(k4);
+        setSwitchFitur({
+          custom: !!data?.switch?.custom,
+          uts: !!data?.switch?.uts,
+          uas: !!data?.switch?.uas,
+          tka: !!data?.switch?.tka,
+        });
       })
       .catch(() => {
         if (abort) return;
         setLanggananK4(null);
+        setSwitchFitur({ custom: false, uts: false, uas: false, tka: false });
       });
     return () => {
       abort = true;
@@ -277,7 +303,9 @@ function LatihanK4Content({ subjectId }: { subjectId: string }) {
     const st = langgananK4;
     const terkunciSekarang = !!st && !st.premium && st.status === "habis";
     const berbayar = mode !== "per-bab" || topicIds.length > 1;
-    if (berbayar && terkunciSekarang) {
+    const fiturBerbayarAktif =
+      mode === "per-bab" ? topicIds.length > 1 && switchFitur.custom : switchUntukPreset(mode);
+    if (berbayar && terkunciSekarang && fiturBerbayarAktif) {
       setLockMsg(
         mode === "per-bab"
           ? "Latihan campur lebih dari satu topik adalah fitur berbayar. Pilih satu topik untuk latihan gratis, atau minta wali berlangganan."
@@ -309,7 +337,7 @@ function LatihanK4Content({ subjectId }: { subjectId: string }) {
       const msg = err instanceof Error ? err.message : "Gagal memuat paket";
       setPhase({ kind: "error", message: msg });
     }
-  }, [topik, mode, checkedTopics, presetModes, token, subjectId, jumlah, resetPaketState, langgananK4]);
+  }, [topik, mode, checkedTopics, presetModes, token, subjectId, jumlah, resetPaketState, langgananK4, switchFitur, switchUntukPreset]);
 
   const soal: LatihanK4Question | null =
     paket && paket.questions.length > 0
@@ -516,7 +544,11 @@ function LatihanK4Content({ subjectId }: { subjectId: string }) {
     const trialTersedia = !!stK4 && !stK4.premium && stK4.status === "gratis";
     const jumlahDicentang = Object.values(checkedTopics).filter(Boolean).length;
     const berbayarSekarang = mode !== "per-bab" || jumlahDicentang > 1;
-    const tombolTerkunci = berbayarSekarang && terkunciPremium;
+    const fiturBerbayarSekarang =
+      mode === "per-bab"
+        ? jumlahDicentang > 1 && switchFitur.custom
+        : switchUntukPreset(mode);
+    const tombolTerkunci = berbayarSekarang && terkunciPremium && fiturBerbayarSekarang;
     return (
       <main className="mx-auto max-w-3xl p-6">
         <h1 className="text-xl font-semibold">Latihan Kelas 4</h1>
@@ -538,36 +570,40 @@ function LatihanK4Content({ subjectId }: { subjectId: string }) {
               />
               Per-bab (pilih topik)
             </label>
-            {presetModes.map((m) => (
-              <label
-                key={m.id}
-                className={`rounded-lg border px-3 py-1.5 text-sm ${terkunciPremium ? "cursor-not-allowed border-slate-200 text-slate-400 opacity-60" : mode === m.id ? "cursor-pointer border-emerald-600 bg-emerald-50 text-emerald-800" : "cursor-pointer border-slate-300"}`}
-                onClick={() => {
-                  if (terkunciPremium) {
-                    setLockMsg("Fitur ini berbayar. Minta wali untuk berlangganan, ya.");
-                  }
-                }}
-              >
-                <input
-                  type="radio"
-                  name="mode"
-                  className="mr-1 align-middle"
-                  checked={mode === m.id}
-                  disabled={terkunciPremium}
-                  onChange={() => {
-                    setMode(m.id as PresetId);
-                    setLockMsg("");
+            {presetModes.map((m) => {
+              const terkunciPreset = terkunciPremium && switchUntukPreset(m.id as PresetId);
+              const trialPreset = trialTersedia && switchUntukPreset(m.id as PresetId);
+              return (
+                <label
+                  key={m.id}
+                  className={`rounded-lg border px-3 py-1.5 text-sm ${terkunciPreset ? "cursor-not-allowed border-slate-200 text-slate-400 opacity-60" : mode === m.id ? "cursor-pointer border-emerald-600 bg-emerald-50 text-emerald-800" : "cursor-pointer border-slate-300"}`}
+                  onClick={() => {
+                    if (terkunciPreset) {
+                      setLockMsg("Fitur ini berbayar. Minta wali untuk berlangganan, ya.");
+                    }
                   }}
-                />
-                {terkunciPremium && <Lock className="mr-1 inline h-3 w-3 align-middle" aria-hidden="true" />}
-                {m.label}
-                {trialTersedia && (
-                  <span className="ml-2 rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-medium text-amber-800">
-                    Trial 7 hari
-                  </span>
-                )}
-              </label>
-            ))}
+                >
+                  <input
+                    type="radio"
+                    name="mode"
+                    className="mr-1 align-middle"
+                    checked={mode === m.id}
+                    disabled={terkunciPreset}
+                    onChange={() => {
+                      setMode(m.id as PresetId);
+                      setLockMsg("");
+                    }}
+                  />
+                  {terkunciPreset && <Lock className="mr-1 inline h-3 w-3 align-middle" aria-hidden="true" />}
+                  {m.label}
+                  {trialPreset && (
+                    <span className="ml-2 rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-medium text-amber-800">
+                      Trial 7 hari
+                    </span>
+                  )}
+                </label>
+              );
+            })}
           </div>
 
           {mode === "per-bab" && (

@@ -1,7 +1,7 @@
 import { err, ok, type ApiEnvelope } from '../errors.ts';
 import { query, withTransaction } from '../db.ts';
 import { requireAuth } from '../auth.ts';
-import { butuhPremium, perluPremiumLatihan } from '../premium.ts';
+import { butuhPremium, fiturBerbayarLatihan, perluPremiumLatihan } from '../premium.ts';
 import { SUBJECT_IDS, TOPICS } from '../data/topics.ts';
 
 // ========== Tipe internal ==========
@@ -620,9 +620,10 @@ export async function latihanGetPaketK4(
   const filterErlangga = mode !== '';
 
   const topikDistinct = new Set(entriDiminta.map((ent) => ent.topicId));
-  if (perluPremiumLatihan(mode, topikDistinct.size)) {
+  const fitur = fiturBerbayarLatihan(mode, topikDistinct.size);
+  if (fitur) {
     const gate = await withTransaction(async (client) =>
-      butuhPremium(client, username, 'K4'),
+      butuhPremium(client, username, 'K4', { fitur }),
     );
     if (!gate.boleh) {
       return err(
@@ -884,7 +885,7 @@ export async function latihanKumpulK4(
   }
   if (topikDistinctKumpulK4.size > 1) {
     const gate = await withTransaction(async (client) =>
-      butuhPremium(client, username, 'K4'),
+      butuhPremium(client, username, 'K4', { fitur: 'custom' }),
     );
     if (!gate.boleh) {
       return err(
@@ -1094,7 +1095,7 @@ export async function latihanKumpul(
   }
   if (perluPremiumLatihan('', topikSet.size)) {
     const gate = await withTransaction(async (client) =>
-      butuhPremium(client, username, 'K4'),
+      butuhPremium(client, username, 'K4', { fitur: 'custom' }),
     );
     if (!gate.boleh) {
       return err(

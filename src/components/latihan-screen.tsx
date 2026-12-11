@@ -126,12 +126,29 @@ function LatihanContent({ mapel }: { mapel: "mtk" | "bi" }) {
     trial_tersisa_hari?: number;
   } | null>(null);
   const [lockMsg, setLockMsg] = useState("");
+  const [switchFitur, setSwitchFitur] = useState<{
+    custom: boolean;
+    uts: boolean;
+    uas: boolean;
+    tka: boolean;
+  }>({ custom: false, uts: false, uas: false, tka: false });
+
+  function switchUntukPreset(mode: string): boolean {
+    return mode.startsWith("uts-") ? switchFitur.uts : switchFitur.uas;
+  }
 
   const terkunciPremium = !!statusK6 && !statusK6.premium && statusK6.status === "habis";
   const trialTersedia = !!statusK6 && !statusK6.premium && statusK6.status === "gratis";
   const pilihanBerbayar = !!presetAktif || babTerpilih.length > 1;
-  const jumlahTerkunci = terkunciPremium && pilihanBerbayar;
-  const kunciCampurBab = terkunciPremium && babTerpilih.length > 1;
+  const switchUjian = switchFitur.uts || switchFitur.uas;
+  const fiturPilihanAktif = presetAktif
+    ? switchUntukPreset(presetAktif.mode)
+    : babTerpilih.length > 1
+      ? switchFitur.custom
+      : false;
+  const jumlahTerkunci = terkunciPremium && pilihanBerbayar && fiturPilihanAktif;
+  const kunciCampurBab = terkunciPremium && babTerpilih.length > 1 && switchFitur.custom;
+  const terkunciUjian = terkunciPremium && switchUjian;
   const PESAN_KUNCI = "Fitur ini berbayar. Minta wali untuk berlangganan, ya.";
   const PESAN_KUNCI_CAMPUR = "Latihan campur lebih dari satu bab adalah fitur berbayar. Pilih satu bab untuk latihan gratis, atau minta wali berlangganan.";
 
@@ -241,6 +258,12 @@ function LatihanContent({ mapel }: { mapel: "mtk" | "bi" }) {
           premium: boolean;
           trial_tersisa_hari?: number;
         }>;
+        switch?: {
+          custom?: boolean;
+          uts?: boolean;
+          uas?: boolean;
+          tka?: boolean;
+        };
       }>("langganan.status", { token });
       const k6 = (response?.langganan ?? []).find((s) => s.jenjang === "K6") ?? null;
       setStatusK6(k6 ? {
@@ -249,8 +272,15 @@ function LatihanContent({ mapel }: { mapel: "mtk" | "bi" }) {
         premium: k6.premium,
         trial_tersisa_hari: k6.trial_tersisa_hari,
       } : null);
+      setSwitchFitur({
+        custom: !!response?.switch?.custom,
+        uts: !!response?.switch?.uts,
+        uas: !!response?.switch?.uas,
+        tka: !!response?.switch?.tka,
+      });
     } catch {
       // Abaikan: kalau status gagal dimuat, server tetap penegak aturan.
+      setSwitchFitur({ custom: false, uts: false, uas: false, tka: false });
     }
   }
 
@@ -569,16 +599,16 @@ function LatihanContent({ mapel }: { mapel: "mtk" | "bi" }) {
             type="button"
             className="latihan-topik-btn"
             disabled={busyPaket}
-            aria-disabled={terkunciPremium || undefined}
-            style={terkunciPremium ? { opacity: 0.55, filter: "grayscale(1)" } : undefined}
+            aria-disabled={terkunciUjian || undefined}
+            style={terkunciUjian ? { opacity: 0.55, filter: "grayscale(1)" } : undefined}
             onClick={() => {
-              if (terkunciPremium) { setLockMsg(PESAN_KUNCI); return; }
+              if (terkunciUjian) { setLockMsg(PESAN_KUNCI); return; }
               setModePilih("ujian");
             }}
             aria-pressed={modePilih === "ujian"}
           >
-            <span>Latihan ujian{trialTersedia && <small style={{ display: "block", fontWeight: 600, color: "var(--color-text-muted, #6b7280)" }}>Trial 7 hari</small>}<small style={{ display: "block", fontWeight: 400, color: "var(--color-text-muted, #6b7280)" }}>Latihan seperti UTS/UAS dengan bab yang sudah ditentukan.</small></span>
-            {terkunciPremium ? <Lock size={18} aria-hidden="true" /> : <ArrowRight size={18} aria-hidden="true" />}
+            <span>Latihan ujian{trialTersedia && switchUjian && <small style={{ display: "block", fontWeight: 600, color: "var(--color-text-muted, #6b7280)" }}>Trial 7 hari</small>}<small style={{ display: "block", fontWeight: 400, color: "var(--color-text-muted, #6b7280)" }}>Latihan seperti UTS/UAS dengan bab yang sudah ditentukan.</small></span>
+            {terkunciUjian ? <Lock size={18} aria-hidden="true" /> : <ArrowRight size={18} aria-hidden="true" />}
           </button>
         </div>}
 
@@ -619,7 +649,7 @@ function LatihanContent({ mapel }: { mapel: "mtk" | "bi" }) {
           {presetBukuAktif.length === 0 && <p className="tka-empty">Belum ada ujian untuk buku ini.</p>}
           {presetBukuAktif.map((mode: LatihanMode) => {
             const terkunci = mode.jumlah === 0;
-            const terkunciPaket = terkunciPremium && !terkunci;
+            const terkunciPaket = terkunciPremium && !terkunci && switchUntukPreset(mode.id);
             return <div key={`${mode.id}::${mode.bab.join("|")}`} className="latihan-topik-bab">
               <button
                 type="button"

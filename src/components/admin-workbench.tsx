@@ -1,7 +1,7 @@
 "use client";
 
 import { FormEvent, useEffect, useMemo, useState } from "react";
-import { ArrowUpRight, BookOpen, Check, ChartNoAxesColumn, Heart, Link2, ListFilter, LockKeyhole, Plus, Search, ShieldCheck, Trash2, Users, X } from "lucide-react";
+import { ArrowUpRight, BookOpen, Check, ChartNoAxesColumn, Heart, Link2, ListFilter, LockKeyhole, Plus, Search, ShieldCheck, SlidersHorizontal, Trash2, Users, X } from "lucide-react";
 import AppShell, { AppRole, useSessionUser } from "@/components/app-shell";
 import { CharacterArt } from "@/components/character-art";
 import { subjects, topics } from "@/content/curriculum";
@@ -18,7 +18,8 @@ type FlagGroup = { questionId: string; topicId: string; jumlah: number; murid: s
 type GuardianLink = { pemegang: string; murid: string; peran_pemegang: string; dibuat_oleh: string; dibuat_pada: string };
 type Account = { username: string; peran: string; gagal_beruntun: number; terkunci_sampai: string; dibuat_oleh: string; dibuat_pada: string };
 type AuditRow = { waktu: string; pelaku: string; aksi: string; rincian: string };
-type WorkTab = "marked" | "accounts" | "links" | "audit" | "progress";
+type FeatureSwitches = { custom: boolean; uts: boolean; uas: boolean; tka: boolean };
+type WorkTab = "marked" | "accounts" | "links" | "audit" | "progress" | "langganan";
 
 export default function AdminWorkbench() {
   return <AppShell audience="adult" title="Workbench dewasa"><div className="adult-alignment"><WorkbenchContent /></div></AppShell>;
@@ -53,6 +54,7 @@ function WorkbenchContent() {
   const [holder, setHolder] = useState("");
   const [student, setStudent] = useState("");
   const [audit, setAudit] = useState<AuditRow[]>([]);
+  const [switchFitur, setSwitchFitur] = useState<FeatureSwitches | null>(null);
 
   const isOwner = user?.peran === "pemilik_admin";
   const displayedTabs = useMemo(() => {
@@ -61,7 +63,7 @@ function WorkbenchContent() {
     ];
     if (user?.peran === "orang_tua") list.unshift({ id: "progress", label: "Progres anak", icon: ChartNoAxesColumn });
     list.push({ id: "accounts", label: isOwner ? "Akun & password" : "Akun anak", icon: Users });
-    if (isOwner) list.push({ id: "links", label: "Wali–murid", icon: Link2 }, { id: "audit", label: "Jejak audit", icon: ShieldCheck });
+    if (isOwner) list.push({ id: "links", label: "Wali–murid", icon: Link2 }, { id: "audit", label: "Jejak audit", icon: ShieldCheck }, { id: "langganan", label: "Langganan", icon: SlidersHorizontal });
     return list;
   }, [isOwner, user?.peran]);
 
@@ -92,6 +94,10 @@ function WorkbenchContent() {
     const result = await run<{ ok: true; audit: AuditRow[] }>("admin.audit.list", { limit: 100 });
     setAudit(result.audit);
   }
+  async function loadPengaturan() {
+    const result = await run<{ ok: true; switch: FeatureSwitches }>("admin.pengaturan.ambil");
+    setSwitchFitur(result.switch);
+  }
   async function loadChildProgress() {
     const target = childUsername.trim();
     if (!target) throw new Error("Masukkan username murid yang terhubung dengan akun ini.");
@@ -108,6 +114,7 @@ function WorkbenchContent() {
       if (tab === "accounts" && isOwner) await loadAccounts();
       if (tab === "links" && isOwner) await loadLinks();
       if (tab === "audit" && isOwner) await loadAudit();
+      if (tab === "langganan" && isOwner) await loadPengaturan();
       if (tab === "progress" && user?.peran === "orang_tua" && childUsername.trim()) await loadChildProgress();
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : "Data belum bisa dimuat.");
@@ -118,6 +125,16 @@ function WorkbenchContent() {
     if (user) void refresh();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [user, tab, filterSubject, filterTopic]);
+
+  async function togglePengaturan(kunci: string, nilai: boolean) {
+    setBusy(true); setError(""); setMessage("");
+    try {
+      const result = await run<{ ok: true; switch: FeatureSwitches }>("admin.pengaturan.ubah", { kunci, nilai: !nilai });
+      setSwitchFitur(result.switch);
+      setMessage("Pengaturan langganan diperbarui.");
+    } catch (reason) { setError(reason instanceof Error ? reason.message : "Pengaturan belum diubah."); }
+    finally { setBusy(false); }
+  }
 
   async function createAccount(event: FormEvent<HTMLFormElement>) {
     event.preventDefault(); setBusy(true); setError(""); setMessage("");
@@ -236,6 +253,31 @@ function WorkbenchContent() {
     {tab === "links" && isOwner && <section className="admin-panel"><div className="panel-heading"><div><p className="eyebrow">AKSES PROGRES & TANDA</p><h2>Pemetaan wali–murid</h2><p>Setiap murid dipetakan ke satu pemegang akun, sesuai aturan server.</p></div></div><div className="account-tools"><form className="tool-card stack-form" onSubmit={linkStudent}><h3><Link2 size={19} /> Hubungkan akun</h3><label htmlFor="holder">Username orang tua atau guru</label><input id="holder" value={holder} onChange={(event) => setHolder(event.target.value)} required /><label htmlFor="student">Username murid</label><input id="student" value={student} onChange={(event) => setStudent(event.target.value)} required /><button className="button primary" disabled={busy}>Simpan pemetaan <Link2 size={17} /></button></form><div className="tool-card account-list"><h3><Link2 size={19} /> Pemetaan aktif</h3>{links.map((item) => <div className="account-row" key={`${item.pemegang}-${item.murid}`}><span><strong>{item.pemegang} → {item.murid}</strong><small>{roleLabel(item.peran_pemegang)}</small></span><button className="icon-button danger" aria-label={`Lepas ${item.murid}`} onClick={() => void unlinkStudent(item)}><Trash2 size={17} /></button></div>)}{!busy && links.length === 0 && <p className="empty-state">Belum ada pemetaan aktif.</p>}</div></div></section>}
 
     {tab === "audit" && isOwner && <section className="admin-panel"><div className="panel-heading"><div><p className="eyebrow">RIWAYAT PERUBAHAN</p><h2>Jejak audit</h2><p>Daftar kegiatan yang dicatat backend. Password dan kunci tidak ditampilkan.</p></div><button className="button secondary" onClick={() => void refresh()}>Muat ulang</button></div><div className="audit-list">{audit.map((item, index) => <article className="audit-row" key={`${item.waktu}-${index}`}><span>{formatDate(item.waktu)}</span><strong>{item.aksi}</strong><span>{item.pelaku}</span><p>{item.rincian}</p></article>)}{!busy && audit.length === 0 && <p className="empty-state">Belum ada catatan audit yang dapat ditampilkan.</p>}</div></section>}
+
+    {tab === "langganan" && isOwner && <section className="admin-panel">
+      <div className="panel-heading">
+        <div>
+          <p className="eyebrow">PENGATURAN LANGGANAN</p>
+          <h2>Langganan</h2>
+          <p>Switch mati = fitur gratis untuk semua dan trial tidak terbakar. Nyalakan hanya bila aplikasi siap disewakan.</p>
+        </div>
+        <button className="button secondary" disabled={busy} onClick={() => void refresh()}>Muat ulang</button>
+      </div>
+      <div className="account-tools">
+        <div className="tool-card account-list">
+          <h3><SlidersHorizontal size={19} /> Switch fitur</h3>
+          {switchFitur ? [
+            { kunci: "switch_custom", label: "Custom/PH (campur bab/topik)", nilai: switchFitur.custom },
+            { kunci: "switch_uts", label: "UTS", nilai: switchFitur.uts },
+            { kunci: "switch_uas", label: "UAS", nilai: switchFitur.uas },
+            { kunci: "switch_tka", label: "TKA", nilai: switchFitur.tka },
+          ].map((fitur) => <div className="account-row" key={fitur.kunci}>
+            <span><strong>{fitur.label}</strong><small className="status-pill">{fitur.nilai ? "Nyala" : "Mati"}</small></span>
+            <button className="button tiny secondary" disabled={busy} onClick={() => void togglePengaturan(fitur.kunci, fitur.nilai)}>{fitur.nilai ? "Matikan" : "Nyalakan"}</button>
+          </div>) : <p className="empty-state">{busy ? "Memuat pengaturan…" : "Pengaturan belum dimuat."}</p>}
+        </div>
+      </div>
+    </section>}
   </>;
 }
 

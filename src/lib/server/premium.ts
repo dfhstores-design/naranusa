@@ -253,10 +253,22 @@ export async function butuhPremium(
   client: PoolClient,
   username: string,
   jenjang: Jenjang,
-  opts?: { tka?: boolean },
+  opts?: { tka?: boolean; fitur?: FiturBerbayar },
 ): Promise<{ boleh: boolean; info: StatusPremium; trial_dimulai: boolean }> {
   const needTka = opts?.tka === true;
   let trialDimulai = false;
+
+  // Switch fitur mati = gratis untuk semua; jangan memulai trial.
+  if (opts?.fitur) {
+    const switchFitur = await bacaSwitchFitur(client);
+    if (!switchFitur[opts.fitur]) {
+      return {
+        boleh: true,
+        info: await statusLangganan(client, username, jenjang),
+        trial_dimulai: false,
+      };
+    }
+  }
 
   // Kunci baris bila sudah ada.
   const lockRes = await client.query(
@@ -354,11 +366,70 @@ export async function butuhPremium(
   return { boleh, info, trial_dimulai: trialDimulai };
 }
 
-export function perluPremiumLatihan(mode: string, jumlahBabTopik: number): boolean {
+export type FiturBerbayar = 'custom' | 'uts' | 'uas' | 'tka';
+
+export async function bacaSwitchFitur(
+  client: PoolClient,
+): Promise<Record<FiturBerbayar, boolean>> {
+  const hasil: Record<FiturBerbayar, boolean> = {
+    custom: false,
+    uts: false,
+    uas: false,
+    tka: false,
+  };
+
+  try {
+    const res = await client.query(
+      `SELECT kunci, nilai
+         FROM pengaturan
+        WHERE kunci IN (
+          'switch_custom',
+          'switch_uts',
+          'switch_uas',
+          'switch_tka'
+        )`,
+    );
+
+    for (const row of res.rows) {
+      if (row.nilai !== true) continue;
+
+      switch (row.kunci) {
+        case 'switch_custom':
+          hasil.custom = true;
+          break;
+        case 'switch_uts':
+          hasil.uts = true;
+          break;
+        case 'switch_uas':
+          hasil.uas = true;
+          break;
+        case 'switch_tka':
+          hasil.tka = true;
+          break;
+      }
+    }
+
+    return hasil;
+  } catch {
+    // Tabel pengaturan belum ada / migrasi belum diterapkan: gagal-aman = gratis.
+    return { custom: false, uts: false, uas: false, tka: false };
+  }
+}
+
+export function fiturBerbayarLatihan(
+  mode: string,
+  jumlahBabTopik: number,
+): FiturBerbayar | null {
   // Batas gratis/berbayar: satu bab/topik gratis; campur lebih dari satu bab/topik berbayar.
   // Preset UTS/UAS berbayar; mode ''/'per-bab'/'perbab' (jalur gratis
   // per-bab; frontend K6 mengirim 'perbab') tidak memulai trial.
-  if (mode !== '' && mode !== 'per-bab' && mode !== 'perbab') return true;
-  if (jumlahBabTopik > 1) return true;
-  return false;
+  if (mode.startsWith('uts-')) return 'uts';
+  if (mode.startsWith('uas-')) return 'uas';
+  if (mode !== '' && mode !== 'per-bab' && mode !== 'perbab') return 'custom';
+  if (jumlahBabTopik > 1) return 'custom';
+  return null;
+}
+
+export function perluPremiumLatihan(mode: string, jumlahBabTopik: number): boolean {
+  return fiturBerbayarLatihan(mode, jumlahBabTopik) !== null;
 }

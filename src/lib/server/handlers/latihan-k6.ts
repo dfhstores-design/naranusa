@@ -3,7 +3,7 @@ import { ok, err } from '../errors.ts';
 import type { ApiEnvelope } from '../errors.ts';
 import { query, withTransaction } from '../db.ts';
 import { requireAuth } from '../auth.ts';
-import { butuhPremium, perluPremiumLatihan } from '../premium.ts';
+import { butuhPremium, fiturBerbayarLatihan } from '../premium.ts';
 import type { PoolClient } from 'pg';
 import {
   isianJawabanBenar,
@@ -1138,9 +1138,10 @@ async function latihanGetPaket(body: Body): Promise<ApiEnvelope> {
     }
   }
 
-  if (perluPremiumLatihan(mode as string, babDipilih.length)) {
+  const fitur = fiturBerbayarLatihan(mode as string, babDipilih.length);
+  if (fitur) {
     const gate = await withTransaction(async (client) =>
-      butuhPremium(client, username, 'K6'),
+      butuhPremium(client, username, 'K6', { fitur }),
     );
     if (!gate.boleh) {
       return err(
@@ -1291,8 +1292,9 @@ async function latihanSubmit(body: Body): Promise<ApiEnvelope> {
           if (typeof b === 'string' && b) topikSet.add(b);
         }
       }
-      if (perluPremiumLatihan(paket.mode ?? 'per-bab', topikSet.size)) {
-        const gate = await butuhPremium(client, username, 'K6');
+      const fitur = fiturBerbayarLatihan(paket.mode ?? 'per-bab', topikSet.size);
+      if (fitur) {
+        const gate = await butuhPremium(client, username, 'K6', { fitur });
         if (!gate.boleh) {
           return err(
             'PREMIUM_REQUIRED',

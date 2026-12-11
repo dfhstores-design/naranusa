@@ -92,7 +92,7 @@ type LanggananEntry = {
   trial_tersisa_hari?: number;
   habis_pada?: string | null;
 };
-type LanggananResponse = { ok: boolean; username?: string; langganan: LanggananEntry[] };
+type LanggananResponse = { ok: boolean; username?: string; langganan: LanggananEntry[]; switch?: { custom?: boolean; uts?: boolean; uas?: boolean; tka?: boolean } };
 
 function TkaContent() {
   const user = useSessionUser();
@@ -113,9 +113,10 @@ function TkaContent() {
   const [networkError, setNetworkError] = useState(false);
   const [lockMsg, setLockMsg] = useState("");
   const [langgananK6, setLanggananK6] = useState<LanggananEntry | null>(null);
+  const [switchTka, setSwitchTka] = useState(false);
   const submitRef = useRef<() => void>(() => {});
 
-  const tkaTerkunci = !!langgananK6 && !langgananK6.tka && langgananK6.status === "habis";
+  const tkaTerkunci = switchTka && !!langgananK6 && !langgananK6.tka && langgananK6.status === "habis";
   const trialTersedia = !!langgananK6 && !langgananK6.premium && langgananK6.status === "gratis";
 
   useEffect(() => {
@@ -133,6 +134,7 @@ function TkaContent() {
       if (!active || !res.ok) return;
       const entry = res.langganan.find((item) => item.jenjang === "K6") || null;
       setLanggananK6(entry);
+      setSwitchTka(res.switch?.tka === true);
     }).catch(() => { /* abaikan; server penegak */ });
     return () => { active = false; };
   }, []);
@@ -342,7 +344,7 @@ function TkaContent() {
         {staging && <>
           {error && <div className="notice" role="alert">{error}</div>}
           {lockMsg && <div className="notice" role="status">{lockMsg}</div>}
-          {trialTersedia && <span className="pill-label">Trial 7 hari</span>}
+          {trialTersedia && switchTka && <span className="pill-label">Trial 7 hari</span>}
           {tkaTerkunci ? (
             <button
               type="button"
