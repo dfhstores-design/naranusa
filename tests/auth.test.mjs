@@ -166,7 +166,7 @@ if (!SKIP_DB) {
         assert.equal(targetLogin.ok, true);
         const targetToken = targetLogin.token;
 
-        const newPass = 'Baru12';
+        const newPass = 'Baru12!';
         const res = await handlers.authResetPassword(
           { action: 'auth.resetPassword', username: targetUser, password: newPass },
           { token: adminToken }
