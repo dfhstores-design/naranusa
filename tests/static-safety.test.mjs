@@ -116,7 +116,7 @@ test("latihan biasa v2: route splits by mapel, dashboard links to it, mode/bab/j
   assert.match(page, /LatihanScreen/);
   assert.match(page, /QuizScreen/);
   assert.match(page, /params\.get\("mapel"\)/);
-  assert.match(page, /m === "mtk" \|\| m === "bi"/);
+  assert.match(page, /MAPEL_K6\.has\(m\)/);
   assert.match(page, /<LatihanScreen mapel=\{mapel\} \/>/);
   // Layar latihan memakai ulang render soal TKA dan endpoint latihan v2.
   assert.match(screen, /QuestionBody/);
@@ -160,7 +160,8 @@ test("latihan biasa v2: route splits by mapel, dashboard links to it, mode/bab/j
   // Dashboard Kelas 6: kartu Latihan biasa terbuka, deskripsi baru, tanpa badge Segera.
   assert.match(dashboard, /href="\/latihan\?mapel=mtk"/);
   assert.match(dashboard, /href="\/latihan\?mapel=bi"/);
-  assert.match(dashboard, /Latihan per bab &amp; ujian — Matematika dan Bahasa Indonesia\./);
+  for (const m of ["ipas", "pp", "inggris", "pai", "pjok"]) assert.match(dashboard, new RegExp('href="/latihan\\?mapel=' + m + '"'));
+  assert.match(dashboard, /Latihan per bab &amp; ujian — semua mata pelajaran Kelas 6\./);
   assert.doesNotMatch(dashboard, /19 bab, 56 sub-bab/);
   assert.doesNotMatch(dashboard, /Segera/);
   // TKA tidak berubah perilakunya: timer + follow-up tetap ada.
