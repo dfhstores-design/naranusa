@@ -235,6 +235,7 @@ test('ResendProvider: notifikasi pendaftar baru + stub tetap tidak-ok', async ()
     const provider = new ResendProvider();
     const waktu = new Date('2026-12-11T07:32:00.000Z');
     const hasil = await provider.sendNotifikasiPendaftarBaru({
+      username: 'wali-notif',
       nama: 'Wali Notif',
       email: 'wali@contoh.id',
       noHp: null,
@@ -245,7 +246,9 @@ test('ResendProvider: notifikasi pendaftar baru + stub tetap tidak-ok', async ()
     assert.equal(rekaman.length, 1);
     const { body } = rekaman[0];
     assert.equal(rekaman[0].url, 'https://api.resend.com/emails');
-    assert.equal(body.subject, 'Pendaftar baru NaraNusa: Wali Notif');
+    assert.equal(body.subject, 'Pendaftar baru NaraNusa: Wali Notif (wali-notif)');
+    assert.ok(body.text.includes('Username wali: wali-notif'));
+    assert.ok(body.html.includes('Username wali: wali-notif'));
     assert.deepEqual(body.to, ['dfhstores@gmail.com']);
     assert.ok(body.text.includes('Wali Notif'));
     assert.ok(body.text.includes('wali@contoh.id'));

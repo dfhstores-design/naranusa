@@ -67,6 +67,7 @@ export default function SignInPage() {
           </form>
           <p className="privacy-note">Lupa kata sandi? <Link href="/lupa-password/">Minta tautan reset lewat email</Link>.</p>
           <p className="privacy-note">Belum punya akun? <Link href="/daftar/">Daftar sebagai wali</Link>.</p>
+          <p className="privacy-note">Baru mau lihat-lihat? <Link href="/demo/">Lihat Demo tanpa login</Link>.</p>
           <p className="privacy-note"><Link href="/privasi/">Kebijakan Privasi</Link> · <Link href="/syarat/">Syarat dan Ketentuan</Link></p>
           <div className="login-roles" aria-label="Satu halaman masuk untuk semua peran"><span>Murid</span><span>Guru</span><span>Wali</span></div>
           <p className="login-role-note">Satu layar masuk untuk semua. Setelah masuk, tampilan menyesuaikan peran.</p>

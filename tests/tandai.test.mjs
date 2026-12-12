@@ -302,3 +302,15 @@ test('list filter questionId -> hanya grup soal itu', { skip: SKIP_DB }, async (
   assert.equal(res.tandai.length, 1);
   assert.equal(res.tandai[0].questionId, k4Available2);
 });
+
+test('saya: murid membaca arsip tandanya sendiri, murid lain tidak ikut', { skip: SKIP_DB }, async () => {
+  await tambah(muridA, k4Available);
+  await tambah(muridB, k4Available2);
+
+  const res = await userCall(muridA, 'tandai.saya');
+  assert.equal(res.ok, true, JSON.stringify(res));
+  assert.deepEqual(res.tandai.map((t) => t.questionId), [k4Available]);
+
+  const resWali = await userCall(orangTua, 'tandai.saya');
+  assert.equal(resWali.ok, false);
+});

@@ -15,6 +15,7 @@ import {
   type LatihanKumpulK4Result,
 } from "@/lib/api";
 import { readSessionToken } from "@/lib/session";
+import { pilihButuhPerhatian } from "@/lib/perhatian";
 import { Lock } from "lucide-react";
 
 type Jawaban = { choice?: number; answer?: string; topicId: string };
@@ -872,23 +873,10 @@ function LatihanK4Content({ subjectId }: { subjectId: string }) {
       .map((q) => hasilKumpul.hasil.find((h) => h.id === q.id))
       .filter((h): h is LatihanKumpulK4Result["hasil"][number] => !!h);
 
-    const perhatian = (() => {
-      const jawabSalah = urutanHasil
-        .map((h, idx) => ({ h, nomor: paket.questions.findIndex((q) => q.id === h.id) + 1, idx }))
-        .filter((x) => !x.h.benar && x.h.jawabanmu !== null && x.h.detik !== null);
-      const lambat = [...jawabSalah]
-        .sort((a, b) => (b.h.detik ?? 0) - (a.h.detik ?? 0))
-        .slice(0, 2);
-      const cepat = [...jawabSalah]
-        .sort((a, b) => (a.h.detik ?? 0) - (b.h.detik ?? 0))
-        .slice(0, 1);
-      const gabung: typeof jawabSalah = [];
-      for (const item of [...lambat, ...cepat]) {
-        if (!gabung.find((g) => g.h.id === item.h.id)) gabung.push(item);
-        if (gabung.length >= 3) break;
-      }
-      return gabung;
-    })();
+    const perhatian = pilihButuhPerhatian(urutanHasil).map((h) => ({
+      h,
+      nomor: paket.questions.findIndex((q) => q.id === h.id) + 1,
+    }));
 
     const pg = hasilKumpul.perJenis.pg;
     const isian = hasilKumpul.perJenis.isian;
@@ -1095,7 +1083,13 @@ function LatihanK4Content({ subjectId }: { subjectId: string }) {
             <ul className="space-y-1 text-sm text-slate-700">
               {perhatian.map(({ h, nomor }) => (
                 <li key={h.id}>
-                  Soal {nomor} — dijawab {h.detik ?? 0} detik, belum tepat
+                  <button
+                    type="button"
+                    className="text-left underline decoration-dotted underline-offset-2"
+                    onClick={() => { setBahasId(h.id); setTampilanHasil("bahas"); }}
+                  >
+                    Soal {nomor} — {h.jawabanmu === null ? "belum dijawab" : h.detik !== null ? `dijawab ${h.detik} detik, belum tepat` : "belum tepat"}
+                  </button>
                 </li>
               ))}
             </ul>

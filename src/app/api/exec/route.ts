@@ -10,9 +10,10 @@ import { tandaiHandlers, type TandaiAction } from '@/lib/server/handlers/tandai'
 import { adminSoalHandlers, type AdminSoalAction } from '@/lib/server/handlers/admin-soal';
 import { adminAkunHandlers, type AdminAkunAction } from '@/lib/server/handlers/admin-akun';
 import { pendaftaranHandlers, type PendaftaranAction } from '@/lib/server/handlers/pendaftaran';
+import { demoHandlers, type DemoAction } from '@/lib/server/handlers/demo';
 import { err, type ApiEnvelope } from '@/lib/server/errors';
 
-type Action = AuthAction | LatihanAction | LatihanK6Action | LatihanIntiAction | TkaAction | TandaiAction | AdminSoalAction | AdminAkunAction | LanggananAction | PendaftaranAction;
+type Action = AuthAction | LatihanAction | LatihanK6Action | LatihanIntiAction | TkaAction | TandaiAction | AdminSoalAction | AdminAkunAction | LanggananAction | PendaftaranAction | DemoAction;
 
 const handlers: Record<string, (b: Record<string, unknown>) => Promise<ApiEnvelope>> = {
   ...authHandlers,
@@ -25,6 +26,7 @@ const handlers: Record<string, (b: Record<string, unknown>) => Promise<ApiEnvelo
   ...adminAkunHandlers,
   ...langgananHandlers,
   ...pendaftaranHandlers,
+  ...demoHandlers,
 };
 
 export const runtime = 'nodejs';

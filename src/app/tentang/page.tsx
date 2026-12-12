@@ -32,6 +32,7 @@ export default function TentangPage() {
           <p>NaraNusa gratis dan akan tetap gratis untuk semua anak. Kalau aplikasi ini membantu anakmu belajar, kamu bisa mendukung pengembangannya lewat Sociabuzz — sekadar traktir kopi, supaya saya bisa terus menambah soal dan fitur baru.</p>
           <a className="button primary full" href={SOCIABUZZ_URL} target="_blank" rel="noreferrer">Dukung lewat Sociabuzz <ArrowRight size={19} aria-hidden="true" /></a>
           <p className="privacy-note">Dukungan bersifat sukarela dan tidak mengubah apa pun di aplikasi — semua soal dan fitur tetap gratis untuk semua anak.</p>
+          <p className="privacy-note"><Link href="/demo/">Lihat Demo tanpa login</Link> · <Link href="/daftar/">Daftar sebagai wali</Link></p>
           <p className="privacy-note"><Link href="/masuk">Masuk untuk belajar</Link></p>
         </div>
       </section>

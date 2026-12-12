@@ -4,6 +4,7 @@ export interface EmailProvider {
   sendVerificationEmail(p: { to: string; nama: string; tautan: string }): Promise<{ ok: boolean; error?: string }>;
   sendPasswordResetEmail(p: { to: string; nama: string; tautan: string }): Promise<{ ok: boolean; error?: string }>;
   sendNotifikasiPendaftarBaru(p: {
+    username: string;
     nama: string;
     email: string;
     noHp?: string | null;
@@ -153,6 +154,7 @@ export class ResendProvider implements EmailProvider {
   }
 
   async sendNotifikasiPendaftarBaru(p: {
+    username: string;
     nama: string;
     email: string;
     noHp?: string | null;
@@ -160,13 +162,15 @@ export class ResendProvider implements EmailProvider {
     waktuDaftar: Date | string;
   }): Promise<HasilKirimEmail> {
     const keAdmin = (process.env.NOTIFIKASI_EMAIL_ANDRI ?? '').trim() || 'dfhstores@gmail.com';
+    const username = p.username;
     const nama = p.nama;
     const email = p.email;
     const noHp = p.noHp && String(p.noHp).trim() !== '' ? String(p.noHp) : 'tidak diisi';
     const jumlahAnak = String(p.jumlahAnak);
     const waktu = formatWaktuWib(p.waktuDaftar);
-    const subject = `Pendaftar baru NaraNusa: ${nama}`;
+    const subject = `Pendaftar baru NaraNusa: ${nama} (${username})`;
 
+    const usernameHtml = escapeHtml(username);
     const namaHtml = escapeHtml(nama);
     const emailHtml = escapeHtml(email);
     const noHpHtml = escapeHtml(noHp);
@@ -177,6 +181,7 @@ export class ResendProvider implements EmailProvider {
       'Pendaftar baru NaraNusa',
       '',
       `Nama wali: ${nama}`,
+      `Username wali: ${username}`,
       `Email: ${email}`,
       `Nomor HP: ${noHp}`,
       `Jumlah anak: ${jumlahAnak}`,
@@ -184,7 +189,7 @@ export class ResendProvider implements EmailProvider {
     ].join('\n');
     const html = [
       '<p>Pendaftar baru NaraNusa</p>',
-      `<p>Nama wali: ${namaHtml}<br>Email: ${emailHtml}<br>Nomor HP: ${noHpHtml}<br>Jumlah anak: ${jumlahAnakHtml}<br>Waktu daftar: ${waktuHtml}</p>`,
+      `<p>Nama wali: ${namaHtml}<br>Username wali: ${usernameHtml}<br>Email: ${emailHtml}<br>Nomor HP: ${noHpHtml}<br>Jumlah anak: ${jumlahAnakHtml}<br>Waktu daftar: ${waktuHtml}</p>`,
     ].join('\n');
 
     return this.kirim({ to: keAdmin, subject, html, text });
