@@ -592,3 +592,89 @@
 .student-quiz .answer-text-input:focus { border-color: var(--student-teal); background: #f3faf8; }
 .student-quiz .answer-text-input:disabled { background: var(--student-canvas); opacity: .85; }
 .student-quiz .answer-expected { font-weight: 800; color: var(--student-teal); margin-top: 4px; }
+
+/* === Perbaikan beta tester (12 Des 2026): nomor soal pill/lingkaran,
+   bahas soal, daftar perhatian, indikator tanda susah === */
+.student-quiz .quiz-grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 16px 0 4px;
+}
+.student-quiz .quiz-grid-cell {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  min-width: 44px;
+  height: 44px;
+  padding: 0 10px;
+  border: 2px solid var(--student-line);
+  border-radius: 999px;
+  background: #fff;
+  color: var(--student-ink);
+  font: inherit;
+  font-weight: 900;
+  cursor: pointer;
+  transition: border-color .15s ease, background .15s ease, transform .1s ease;
+}
+.student-quiz .quiz-grid-cell:hover { border-color: var(--student-teal); transform: translateY(-1px); }
+.student-quiz .quiz-grid-cell.answered { background: #e9f8f3; border-color: #bfe6da; }
+.student-quiz .quiz-grid-cell.benar { background: #e9f8f3; border-color: var(--student-teal); color: #197b6a; }
+.student-quiz .quiz-grid-cell.salah { background: #fdf0ec; border-color: #f0b8a6; color: #bd5148; }
+.student-quiz .quiz-grid-cell.belum { background: #fff; color: color-mix(in srgb, var(--student-ink) 55%, white); }
+.student-quiz .quiz-grid-cell.active {
+  background: var(--student-teal);
+  border-color: var(--student-teal);
+  color: #fff;
+}
+.student-quiz .quiz-grid-cell .grid-dot {
+  position: absolute;
+  right: 6px;
+  bottom: 6px;
+  width: 7px;
+  height: 7px;
+  border-radius: 999px;
+  background: var(--student-teal);
+}
+.student-quiz .quiz-grid-cell.active .grid-dot { background: #fff; }
+.student-quiz .quiz-grid-cell .grid-flag { color: #d98a00; }
+.student-quiz .quiz-grid-cell.active .grid-flag { color: #ffe1a8; }
+.student-quiz .finish-breakdown { text-align: left; margin-top: 18px; }
+.student-quiz .finish-breakdown h3 { margin-bottom: 8px; }
+.student-quiz .finish-breakdown ul { list-style: none; padding: 0; margin: 0; display: grid; gap: 6px; }
+.student-quiz .perhatian-item {
+  display: block;
+  width: 100%;
+  text-align: left;
+  border: 2px solid var(--student-line);
+  border-radius: 14px;
+  background: #fff;
+  padding: 10px 14px;
+  font: inherit;
+  color: var(--student-ink);
+  cursor: pointer;
+}
+.student-quiz .perhatian-item:hover { border-color: var(--student-teal); background: #f4fbf8; }
+.student-quiz .bahas-detail { text-align: left; margin-top: 18px; }
+.student-quiz .bahas-detail h3 { margin-bottom: 8px; }
+.student-quiz .bahas-pembahasan {
+  background: var(--student-canvas);
+  border-radius: 14px;
+  padding: 12px 14px;
+  margin-top: 14px;
+  line-height: 1.6;
+  white-space: pre-wrap;
+}
+.student-quiz .bahas-isian p { margin-bottom: 6px; }
+.student-quiz .choice-tag {
+  margin-left: auto;
+  border-radius: 999px;
+  padding: 3px 10px;
+  font-size: 12px;
+  font-weight: 900;
+  background: var(--student-teal);
+  color: #fff;
+  white-space: nowrap;
+}

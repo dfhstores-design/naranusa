@@ -12,6 +12,7 @@ import { subjects, topics, sourcesByIds } from "@/content/curriculum";
 import { AnswerRecorded, gasAction, LatihanKumpulResult, PublicQuestion, PublicTopic } from "@/lib/api";
 import { getTopicsCached } from "@/lib/catalog-cache";
 import { readSessionToken } from "@/lib/session";
+import { pilihButuhPerhatian } from "@/lib/perhatian";
 import "@/components/student-alignment.css";
 import "@/components/mockup.css";
 
@@ -226,6 +227,15 @@ function QuizContent() {
         setIsianTarget(targetIsian);
         setIsianAktual(adaIsian);
         setQuestions(merged);
+        // Arsip tanda soal susah milik murid: muat dari server supaya tanda
+        // sesi sebelumnya tidak terlihat hilang (perbaikan beta tester).
+        gasAction<{ ok: true; tandai: { questionId: string }[] }>("tandai.saya", { token })
+          .then((arsip) => {
+            if (!active) return;
+            const ids = new Set(merged.map((item) => item.id));
+            setMarked(new Set(arsip.tandai.map((t) => t.questionId).filter((id) => ids.has(id))));
+          })
+          .catch(() => { /* tanda lokal sesi ini tetap jalan walau arsip gagal dimuat */ });
         setIndex(0);
         setChoice(null);
         setAnswerText("");
@@ -469,21 +479,7 @@ function QuizContent() {
 
   const butuhPerhatian = useMemo(() => {
     if (!hasilKumpul) return [];
-    // Soal salah yang dijawab paling lama, lalu yang paling cepat — maks 3.
-    const jawabSalah = hasilKumpul.hasil
-      .filter((item) => !item.benar && item.jawabanmu !== null && item.detik !== null);
-    const lambat = [...jawabSalah]
-      .sort((a, b) => (b.detik ?? 0) - (a.detik ?? 0))
-      .slice(0, 2);
-    const cepat = [...jawabSalah]
-      .sort((a, b) => (a.detik ?? 0) - (b.detik ?? 0))
-      .slice(0, 1);
-    const gabung: typeof jawabSalah = [];
-    for (const item of [...lambat, ...cepat]) {
-      if (!gabung.find((g) => g.id === item.id)) gabung.push(item);
-      if (gabung.length >= 3) break;
-    }
-    return gabung;
+    return pilihButuhPerhatian(hasilKumpul.hasil);
   }, [hasilKumpul]);
 
   const streakXp = hasilKumpul ? hasilKumpul.benar * 10 : 0;
@@ -529,7 +525,7 @@ function QuizContent() {
         : `Topik ini baru punya ${isianAktual} soal isian, jadi sesi ini ada ${isianAktual} soal isian.`}</p>}
       <div className="quiz-topline"><div className="quiz-subject"><span className="subject-icon" style={{ color: subject.color, background: subject.tint }}>{subject.icon}</span><div><strong>{subject.name} • {topic.title}</strong></div></div><div className="quiz-topline-right"><span className="question-timer"><Clock size={15} /><span className="timer-value">{formatMmSs(elapsedDetik)}</span></span><span className="question-counter">{index + 1} / {questions.length}</span><span className="question-counter">Terjawab {terjawabCount} / {questions.length}</span></div></div>
       <div className="quiz-progress"><span style={{ width: `${(terjawabCount / questions.length) * 100}%`, background: subject.color }} /></div>
-      <div className="quiz-difficult-row"><button className={`flag-button ${isMarked ? "marked" : ""}`} onClick={toggleDifficult} disabled={markBusy} aria-pressed={isMarked}><Flag size={18} fill={isMarked ? "currentColor" : "none"} />{isMarked ? "Soal ditandai sulit" : "Soal ini susah"}</button><span>Guru bisa melihat soal yang ditandai</span></div>
+      <div className="quiz-difficult-row"><button className={`flag-button ${isMarked ? "marked" : ""}`} onClick={toggleDifficult} disabled={markBusy} aria-pressed={isMarked}><Flag size={18} fill={isMarked ? "currentColor" : "none"} />{isMarked ? "Soal ditandai sulit" : "Soal ini susah"}</button><span>Tanda tersimpan di akunmu — wali dan guru bisa melihat arsipnya</span></div>
       <h2 className="question-text">{current.stem}</h2>
       {currentIsIsian
         ? <div className="answer-text-field">
@@ -573,7 +569,8 @@ function QuizContent() {
       <div className="quiz-grid" role="navigation" aria-label="Nomor soal">
         {questions.map((item, i) => {
           const sudah = !!jawaban[item.id];
-          return <button key={item.id} type="button" className={`quiz-grid-cell${i === index ? " active" : ""}${sudah ? " answered" : ""}`} aria-current={i === index ? "true" : undefined} aria-label={`Soal ${i + 1}${sudah ? ", sudah dijawab" : ", belum dijawab"}`} onClick={() => keSoal(i)}>{i + 1}{sudah && <span className="grid-dot" aria-hidden="true" />}</button>;
+          const ditandai = marked.has(item.id);
+          return <button key={item.id} type="button" className={`quiz-grid-cell${i === index ? " active" : ""}${sudah ? " answered" : ""}${ditandai ? " marked" : ""}`} aria-current={i === index ? "true" : undefined} aria-label={`Soal ${i + 1}${sudah ? ", sudah dijawab" : ", belum dijawab"}${ditandai ? ", ditandai susah" : ""}`} onClick={() => keSoal(i)}>{i + 1}{ditandai && <Flag size={11} className="grid-flag" aria-hidden="true" />}{sudah && <span className="grid-dot" aria-hidden="true" />}</button>;
         })}
       </div>
       {kumpulError && <p className="notice" role="alert">{kumpulError}</p>}
@@ -615,9 +612,19 @@ function QuizContent() {
           {butuhPerhatian.map((item) => {
             const q = questions.find((entry) => entry.id === item.id);
             const nomor = questions.findIndex((entry) => entry.id === item.id) + 1;
-            return <li key={item.id}><strong>Soal {nomor}</strong> — {q ? q.stem.slice(0, 80) : item.id}{q && q.stem.length > 80 ? "…" : ""}</li>;
+            return <li key={item.id}><button type="button" className="perhatian-item" onClick={() => { setTampilanHasil("bahas"); setBahasId(item.id); }}><strong>Soal {nomor}</strong> — {q ? q.stem.slice(0, 80) : item.id}{q && q.stem.length > 80 ? "…" : ""}</button></li>;
           })}
         </ul>
+      </div>}
+      {marked.size > 0 && <div className="finish-breakdown">
+        <h3>Soal yang kamu tandai susah</h3>
+        <ul>
+          {questions.filter((item) => marked.has(item.id)).map((item) => {
+            const nomor = questions.findIndex((entry) => entry.id === item.id) + 1;
+            return <li key={item.id}><button type="button" className="perhatian-item" onClick={() => { setTampilanHasil("bahas"); setBahasId(item.id); }}><Flag size={13} aria-hidden="true" /> <strong>Soal {nomor}</strong> — {item.stem.slice(0, 80)}{item.stem.length > 80 ? "…" : ""}</button></li>;
+          })}
+        </ul>
+        <p className="finish-note">Tanda ini tersimpan di akunmu. Wali dan guru bisa melihat arsipnya untuk dibahas bersama.</p>
       </div>}
       {marked.size > 0 && <div className="finish-quote"><CharacterArt character="nara" variant={{ type: "avatar" }} size={52} alt="Avatar Nara" /><p><strong>Soal yang kamu tandai akan dibahas guru di kelas.</strong><br />Hebat, kamu berani bilang soal mana yang susah!</p></div>}
       <div className="finish-actions">

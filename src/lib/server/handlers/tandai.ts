@@ -3,7 +3,7 @@ import { ok, err, type ApiEnvelope } from '../errors.ts';
 import { query, withTransaction } from '../db.ts';
 import { requireAuth } from '../auth.ts';
 
-export type TandaiAction = 'tandai.tambah' | 'tandai.hapus' | 'tandai.list';
+export type TandaiAction = 'tandai.tambah' | 'tandai.hapus' | 'tandai.list' | 'tandai.saya';
 
 function isObject(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null;
@@ -227,8 +227,29 @@ async function actTandaiList(body: Record<string, unknown>): Promise<ApiEnvelope
   return ok({ tandai });
 }
 
+
+// Arsip tanda milik murid sendiri (perbaikan beta tester 12 Des 2026):
+// sebelumnya murid tidak bisa membaca tandanya kembali, jadi tanda terlihat
+// hilang setiap sesi baru dan arsipnya tidak ketemu.
+async function actTandaiSaya(body: Record<string, unknown>): Promise<ApiEnvelope> {
+  const auth = await requireAuth(body, ['murid']);
+  if (!auth.ok) return err(auth.code, auth.message);
+  const result = await query(
+    'SELECT question_id, topic_id FROM tandai_sulit WHERE murid = $1 ORDER BY ditandai_pada ASC',
+    [auth.ctx.session.username]
+  );
+  const rows: unknown[] = result.rows as unknown[];
+  return ok({
+    tandai: rows.map((row) => ({
+      questionId: stringFromRow(row, 'question_id'),
+      topicId: stringFromRow(row, 'topic_id'),
+    })),
+  });
+}
+
 export const tandaiHandlers: Record<TandaiAction, (body: Record<string, unknown>) => Promise<ApiEnvelope>> = {
   'tandai.tambah': actTandaiTambah,
   'tandai.hapus': actTandaiHapus,
   'tandai.list': actTandaiList,
+  'tandai.saya': actTandaiSaya,
 };

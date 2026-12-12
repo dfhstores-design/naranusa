@@ -119,6 +119,7 @@ export default function DaftarPage() {
                 <button type="submit" className="button primary full" disabled={busy || !kataSandiValid(password, 8) || konfirmasi !== password}>{busy ? "Sedang mendaftar…" : <>Daftar <ArrowRight size={19} aria-hidden="true" /></>}</button>
               </form>
               <p className="privacy-note">Sudah punya akun? <Link href="/masuk/">Masuk di sini</Link>.</p>
+              <p className="privacy-note">Belum yakin? <Link href="/demo/">Lihat Demo tanpa login</Link> dulu.</p>
             </>
           )}
         </div>

@@ -321,6 +321,7 @@ export async function pendaftaranVerifikasi(body: Body): Promise<ApiEnvelope> {
         } else {
           try {
             const kirim = await getEmailProvider().sendNotifikasiPendaftarBaru({
+              username,
               nama: row.nama_tampilan || username,
               email: row.email,
               noHp: row.no_hp,
