@@ -179,11 +179,16 @@ function DashboardContent() {
             <span className="kelas6-icon" aria-hidden="true"><BookOpen size={26} strokeWidth={2.25} /></span>
             <h3>Latihan biasa</h3>
           </div>
-          <p className="kelas6-sim-desc">Latihan per bab &amp; ujian — Matematika dan Bahasa Indonesia.</p>
+          <p className="kelas6-sim-desc">Latihan per bab &amp; ujian — semua mata pelajaran Kelas 6.</p>
         </div>
         <div className="kelas6-sim-actions">
           <Link className="button primary kelas6-sim-button" href="/latihan?mapel=mtk">Matematika <ArrowRight size={18} /></Link>
           <Link className="button primary kelas6-sim-button" href="/latihan?mapel=bi">Bahasa Indonesia <ArrowRight size={18} /></Link>
+          <Link className="button primary kelas6-sim-button" href="/latihan?mapel=ipas">IPAS <ArrowRight size={18} /></Link>
+          <Link className="button primary kelas6-sim-button" href="/latihan?mapel=pp">Pendidikan Pancasila <ArrowRight size={18} /></Link>
+          <Link className="button primary kelas6-sim-button" href="/latihan?mapel=inggris">Bahasa Inggris <ArrowRight size={18} /></Link>
+          <Link className="button primary kelas6-sim-button" href="/latihan?mapel=pai">Pendidikan Agama Islam <ArrowRight size={18} /></Link>
+          <Link className="button primary kelas6-sim-button" href="/latihan?mapel=pjok">PJOK <ArrowRight size={18} /></Link>
         </div>
       </div>
 

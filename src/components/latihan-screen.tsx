@@ -81,12 +81,21 @@ function formatDurasi(detik: number | null | undefined): string {
   return `${mnt} mnt ${sisa} dtk`;
 }
 
-export default function LatihanScreen({ mapel = "mtk" }: { mapel?: "mtk" | "bi" }) {
+type MapelK6 = "mtk" | "bi" | "ipas" | "pp" | "inggris" | "pai" | "pjok";
+
+export default function LatihanScreen({ mapel = "mtk" }: { mapel?: MapelK6 }) {
   return <AppShell audience="student" title="Latihan biasa"><LatihanContent mapel={mapel} /></AppShell>;
 }
 
-function LatihanContent({ mapel }: { mapel: "mtk" | "bi" }) {
-  const MAPEL_LABEL = mapel === "bi" ? "Bahasa Indonesia" : "Matematika";
+function LatihanContent({ mapel }: { mapel: MapelK6 }) {
+  const MAPEL_LABEL =
+    mapel === "bi" ? "Bahasa Indonesia" :
+    mapel === "ipas" ? "IPAS" :
+    mapel === "pp" ? "Pendidikan Pancasila" :
+    mapel === "inggris" ? "Bahasa Inggris" :
+    mapel === "pai" ? "Pendidikan Agama Islam" :
+    mapel === "pjok" ? "PJOK" :
+    "Matematika";
   const user = useSessionUser();
   const [fase, setFase] = useState<Fase>("pilih");
   const [topik, setTopik] = useState<LatihanTopik | null>(null);
@@ -778,7 +787,7 @@ function LatihanContent({ mapel }: { mapel: "mtk" | "bi" }) {
           key={pertanyaanAktif.id}
           q={pertanyaanAktif}
           stimulus={pertanyaanAktif.stimulus_id ? stimuliById.get(pertanyaanAktif.stimulus_id) || "" : ""}
-          mapel={mapel}
+          mapel={mapel === "mtk" ? "mtk" : "bi"}
           jawaban={jawaban[pertanyaanAktif.id]}
           onPg={(i) => pilihPg(pertanyaanAktif.id, i)}
           onMcma={(i) => toggleMcma(pertanyaanAktif.id, i)}
@@ -969,7 +978,7 @@ function LatihanContent({ mapel }: { mapel: "mtk" | "bi" }) {
 
 // Detail bahas satu soal: pertanyaan + opsi (statis) + jawaban murid +
 // jawaban benar (kunci) + pembahasan. Tidak ada panggilan server di sini.
-function BahasDetail({ q, h, jawaban, stimulus, mapel }: { q: TkaQuestion; h: TkaHasilItem; jawaban: unknown; stimulus: string; mapel: "mtk" | "bi" }) {
+function BahasDetail({ q, h, jawaban, stimulus, mapel }: { q: TkaQuestion; h: TkaHasilItem; jawaban: unknown; stimulus: string; mapel: MapelK6 }) {
   if (q.tipe_soal === "pg") {
     const kunciIdx = parseKunciHuruf(h.kunci)[0] ?? -1;
     const muridIdx = typeof jawaban === "number" ? jawaban : -1;

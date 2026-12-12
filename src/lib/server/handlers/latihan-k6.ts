@@ -234,6 +234,11 @@ function latihanJudulBuku_(sumberId: string): string {
   if (sumberId === 'gakko-vol2') return 'Belajar Bersama Temanmu Matematika Vol 2';
   if (sumberId === 'dicky') return 'Matematika SD/MI Kelas VI (Dicky Susanto dkk., 2022)';
   if (sumberId === 'bi-rev2025') return 'Bahasa Indonesia: Anak-Anak yang Mengubah Dunia (Edisi Revisi 2025)';
+  if (sumberId === 'ipas-rev2025') return 'Ilmu Pengetahuan Alam dan Sosial untuk SD/MI Kelas VI (Edisi Revisi 2025)';
+  if (sumberId === 'pp-2023') return 'Pendidikan Pancasila untuk SD/MI Kelas VI (2023)';
+  if (sumberId === 'inggris-nusantara-2024') return 'English for Nusantara Kids untuk SD/MI Kelas VI (2024)';
+  if (sumberId === 'pai-2022') return 'Pendidikan Agama Islam dan Budi Pekerti untuk SD/MI Kelas VI (2022)';
+  if (sumberId === 'pjok-rev2025') return 'Pendidikan Jasmani, Olahraga, dan Kesehatan untuk SD/MI Kelas VI (Edisi Revisi 2025)';
   return sumberId;
 }
 
@@ -259,7 +264,12 @@ async function latihanBacaBankSekali_(mapel: string): Promise<BankOnceK6> {
   for (const row of rows) {
     const sumber = typeof row.sumber === 'string' ? row.sumber : '';
     let sumberId = '';
-    if (sumber.includes('Volume 1')) sumberId = 'gakko-vol1';
+    if (mapel === 'ipas') sumberId = 'ipas-rev2025';
+    else if (mapel === 'pp') sumberId = 'pp-2023';
+    else if (mapel === 'inggris') sumberId = 'inggris-nusantara-2024';
+    else if (mapel === 'pai') sumberId = 'pai-2022';
+    else if (mapel === 'pjok') sumberId = 'pjok-rev2025';
+    else if (sumber.includes('Volume 1')) sumberId = 'gakko-vol1';
     else if (sumber.includes('Volume 2')) sumberId = 'gakko-vol2';
     else if (sumber.includes('Dicky Susanto')) sumberId = 'dicky';
     else if (sumber.includes('Edisi Revisi')) sumberId = 'bi-rev2025';
@@ -979,8 +989,8 @@ async function latihanGetTopik(body: Body): Promise<ApiEnvelope> {
   if (!authResult.ok) return err(authResult.code, authResult.message);
 
   const mapel = body.mapel;
-  if (mapel !== 'mtk' && mapel !== 'bi') {
-    return err('VALIDATION', 'mapel harus "mtk" atau "bi".');
+  if (typeof mapel !== 'string' || !['mtk', 'bi', 'ipas', 'pp', 'inggris', 'pai', 'pjok'].includes(mapel)) {
+    return err('VALIDATION', 'mapel harus salah satu dari: mtk, bi, ipas, pp, inggris, pai, pjok.');
   }
 
   const bank = await latihanBacaBankSekali_(mapel);
@@ -1058,7 +1068,7 @@ async function latihanGetTopik(body: Body): Promise<ApiEnvelope> {
     return err('LATIHAN_BELUM_ADA', 'Belum ada soal latihan untuk mapel ini.');
   }
 
-  const urutSumber = ['gakko-vol1', 'gakko-vol2', 'dicky', 'bi-rev2025'];
+  const urutSumber = ['gakko-vol1', 'gakko-vol2', 'dicky', 'bi-rev2025', 'ipas-rev2025', 'pp-2023', 'inggris-nusantara-2024', 'pai-2022', 'pjok-rev2025'];
   const bukuOut = urutSumber
     .filter(sid => sumberAda.has(sid))
     .map(sid => ({ sumber_id: sid, judul: latihanJudulBuku_(sid) }));
@@ -1088,8 +1098,8 @@ async function latihanGetPaket(body: Body): Promise<ApiEnvelope> {
   const username = authResult.ctx.session.username;
 
   const mapel = body.mapel;
-  if (mapel !== 'mtk' && mapel !== 'bi') {
-    return err('VALIDATION', 'mapel harus "mtk" atau "bi".');
+  if (typeof mapel !== 'string' || !['mtk', 'bi', 'ipas', 'pp', 'inggris', 'pai', 'pjok'].includes(mapel)) {
+    return err('VALIDATION', 'mapel harus salah satu dari: mtk, bi, ipas, pp, inggris, pai, pjok.');
   }
 
   let mode = body.mode;

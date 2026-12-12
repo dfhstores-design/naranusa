@@ -6,7 +6,7 @@ import LatihanK4Screen from "@/components/latihan-k4-screen";
 import QuizScreen from "@/components/quiz-screen";
 
 // Rute /latihan dipakai tiga layar:
-// - ?mapel=mtk atau ?mapel=bi → Latihan Biasa Kelas 6 (per sub-bab, 20 soal).
+// - ?mapel=mtk|bi|ipas|pp|inggris|pai|pjok → Latihan Biasa Kelas 6.
 // - ?jenjang=4&mapel={id mapel K4} → Latihan v2 Kelas 4 (multi-bab + UTS/UAS).
 // - ?topicId=... (atau tanpa param) → latihan Kelas 4 seperti sebelumnya.
 // Pemilihan dibaca dari window.location.search setelah mount, pola yang
@@ -23,9 +23,12 @@ const MAPEL_K4 = new Set([
   "bahasa-inggris",
 ]);
 
+type MapelK6 = "mtk" | "bi" | "ipas" | "pp" | "inggris" | "pai" | "pjok";
+const MAPEL_K6 = new Set(["mtk", "bi", "ipas", "pp", "inggris", "pai", "pjok"]);
+
 export default function PracticePage() {
   const [layar, setLayar] = useState<"memuat" | "kelas6" | "kelas4v2" | "kelas4">("memuat");
-  const [mapel, setMapel] = useState<"mtk" | "bi">("mtk");
+  const [mapel, setMapel] = useState<MapelK6>("mtk");
   const [mapelK4, setMapelK4] = useState("");
 
   useEffect(() => {
@@ -37,8 +40,8 @@ export default function PracticePage() {
       setLayar("kelas4v2");
       return;
     }
-    setMapel(m === "bi" ? "bi" : "mtk");
-    setLayar(m === "mtk" || m === "bi" ? "kelas6" : "kelas4");
+    if (m !== null && MAPEL_K6.has(m)) { setMapel(m as MapelK6); setLayar("kelas6"); }
+    else setLayar("kelas4");
   }, []);
 
   if (layar === "kelas6") return <LatihanScreen mapel={mapel} />;
