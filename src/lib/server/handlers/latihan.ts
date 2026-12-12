@@ -1,7 +1,7 @@
 import { err, ok, type ApiEnvelope } from '../errors.ts';
 import { query, withTransaction } from '../db.ts';
 import { requireAuth } from '../auth.ts';
-import { butuhPremium, fiturBerbayarLatihan, perluPremiumLatihan } from '../premium.ts';
+import { bolehJenjang, butuhPremium, fiturBerbayarLatihan, perluPremiumLatihan, PESAN_JENJANG_TERKUNCI } from '../premium.ts';
 import { SUBJECT_IDS, TOPICS } from '../data/topics.ts';
 
 // ========== Tipe internal ==========
@@ -531,6 +531,9 @@ export async function latihanGetTopikK4(
 ): Promise<ApiEnvelope> {
   const authResult = await requireAuth(body, ['murid']);
   if (!authResult.ok) return err(authResult.code, authResult.message);
+  if (!(await bolehJenjang(authResult.ctx.session.username, 'K4'))) {
+    return err('FORBIDDEN', PESAN_JENJANG_TERKUNCI);
+  }
 
   const subjectId = body.subjectId;
   if (typeof subjectId !== 'string' || !SUBJECT_IDS.includes(subjectId)) {
@@ -553,6 +556,9 @@ export async function latihanGetPaketK4(
 ): Promise<ApiEnvelope> {
   const authResult = await requireAuth(body, ['murid']);
   if (!authResult.ok) return err(authResult.code, authResult.message);
+  if (!(await bolehJenjang(authResult.ctx.session.username, 'K4'))) {
+    return err('FORBIDDEN', PESAN_JENJANG_TERKUNCI);
+  }
   const username = authResult.ctx.session.username;
 
   const subjectId = body.subjectId;
@@ -846,6 +852,9 @@ export async function latihanKumpulK4(
 ): Promise<ApiEnvelope> {
   const authResult = await requireAuth(body, ['murid']);
   if (!authResult.ok) return err(authResult.code, authResult.message);
+  if (!(await bolehJenjang(authResult.ctx.session.username, 'K4'))) {
+    return err('FORBIDDEN', PESAN_JENJANG_TERKUNCI);
+  }
   const username = authResult.ctx.session.username;
 
   const subjectId = body.subjectId;
@@ -1060,6 +1069,9 @@ export async function latihanKumpul(
 ): Promise<ApiEnvelope> {
   const authResult = await requireAuth(body, ['murid']);
   if (!authResult.ok) return err(authResult.code, authResult.message);
+  if (!(await bolehJenjang(authResult.ctx.session.username, 'K4'))) {
+    return err('FORBIDDEN', PESAN_JENJANG_TERKUNCI);
+  }
   const username = authResult.ctx.session.username;
 
   const questionIds = body.questionIds;

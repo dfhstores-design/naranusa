@@ -3,7 +3,7 @@ import { ok, err } from '../errors.ts';
 import type { ApiEnvelope } from '../errors.ts';
 import { query, withTransaction } from '../db.ts';
 import { requireAuth } from '../auth.ts';
-import { butuhPremium, fiturBerbayarLatihan } from '../premium.ts';
+import { bolehJenjang, butuhPremium, fiturBerbayarLatihan, PESAN_JENJANG_TERKUNCI } from '../premium.ts';
 import type { PoolClient } from 'pg';
 import {
   isianJawabanBenar,
@@ -987,6 +987,9 @@ export function tkaKunciTampil_(soal: SoalK6Internal): string {
 async function latihanGetTopik(body: Body): Promise<ApiEnvelope> {
   const authResult = await requireAuth(body, ['murid']);
   if (!authResult.ok) return err(authResult.code, authResult.message);
+  if (!(await bolehJenjang(authResult.ctx.session.username, 'K6'))) {
+    return err('FORBIDDEN', PESAN_JENJANG_TERKUNCI);
+  }
 
   const mapel = body.mapel;
   if (typeof mapel !== 'string' || !['mtk', 'bi', 'ipas', 'pp', 'inggris', 'pai', 'pjok'].includes(mapel)) {
@@ -1095,6 +1098,9 @@ async function latihanGetTopik(body: Body): Promise<ApiEnvelope> {
 async function latihanGetPaket(body: Body): Promise<ApiEnvelope> {
   const authResult = await requireAuth(body, ['murid']);
   if (!authResult.ok) return err(authResult.code, authResult.message);
+  if (!(await bolehJenjang(authResult.ctx.session.username, 'K6'))) {
+    return err('FORBIDDEN', PESAN_JENJANG_TERKUNCI);
+  }
   const username = authResult.ctx.session.username;
 
   const mapel = body.mapel;
@@ -1248,6 +1254,9 @@ async function latihanGetPaket(body: Body): Promise<ApiEnvelope> {
 async function latihanSubmit(body: Body): Promise<ApiEnvelope> {
   const authResult = await requireAuth(body, ['murid']);
   if (!authResult.ok) return err(authResult.code, authResult.message);
+  if (!(await bolehJenjang(authResult.ctx.session.username, 'K6'))) {
+    return err('FORBIDDEN', PESAN_JENJANG_TERKUNCI);
+  }
   const username = authResult.ctx.session.username;
 
   const attemptId = body.attemptId;

@@ -13,6 +13,7 @@ import type { PoolClient } from 'pg';
 import {
   type AuthContext,
   type Peran,
+  bacaAksesJenjang,
   catatAudit,
   createSession,
   deleteSession,
@@ -456,6 +457,7 @@ export async function meGet(body: Body, ctx?: AuthContext): Promise<ApiEnvelope>
     peran: ctx.session.peran,
     nama_tampilan: namaTampilan,
     karakter,
+    ...(await bacaAksesJenjang(ctx.session.username)),
   });
 }
 

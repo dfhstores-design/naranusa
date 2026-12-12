@@ -86,6 +86,11 @@ async function adminAccountCreate(body: Record<string, unknown>): Promise<ApiEnv
   const username = normalize(rec.username);
   const peran = typeof rec.peran === 'string' ? rec.peran : '';
   const password = typeof rec.password === 'string' ? rec.password : '';
+  const jenjangMentah = typeof rec.jenjang === 'string' ? rec.jenjang.trim().toUpperCase() : '';
+  const jenjang =
+    peran === 'murid' && ['K1', 'K2', 'K3', 'K4', 'K5', 'K6'].includes(jenjangMentah)
+      ? jenjangMentah
+      : null;
 
   if (!validUsernameForRole(username, peran)) {
     if (peran === 'murid') {
@@ -113,9 +118,9 @@ async function adminAccountCreate(body: Record<string, unknown>): Promise<ApiEnv
       const hash = await hashPasswordBaru(password);
 
       await client.query(
-        `INSERT INTO akun (username, peran, password_hash, salt, gagal_beruntun, terkunci_sampai, dibuat_oleh, dibuat_pada)
-         VALUES ($1, $2, $3, '', 0, NULL, $4, NOW())`,
-        [username, peran, hash, auth.ctx.session.username]
+        `INSERT INTO akun (username, peran, password_hash, salt, gagal_beruntun, terkunci_sampai, dibuat_oleh, dibuat_pada, jenjang)
+         VALUES ($1, $2, $3, '', 0, NULL, $4, NOW(), $5)`,
+        [username, peran, hash, auth.ctx.session.username, jenjang]
       );
 
       await auditTx(client, auth.ctx.session.username, 'akun_dibuat', username + ' (' + peran + ')');
@@ -282,13 +287,199 @@ async function adminWaliList(body: Record<string, unknown>): Promise<ApiEnvelope
   return ok({ wali });
 }
 
+
+// ============================================================
+// admin.akun.akses — kontrol penuh pemilik (Andri 12 Des 2026):
+// buka 1 jenjang, 2 jenjang, semua jenjang, dan/atau semua fitur
+// untuk anak, orang tua, atau guru. Untuk wali/guru, semua fitur
+// berlaku ke murid yang terhubung dengannya.
+// Body: { username, jenjang_terbuka: string[] | null,
+//         semua_fitur?: boolean }
+// jenjang_terbuka null = kembali mengikuti jenjang utama anak.
+// ============================================================
+const JENJANG_SEMUA = ['K1', 'K2', 'K3', 'K4', 'K5', 'K6'];
+
+async function adminAkunAkses(body: Record<string, unknown>): Promise<ApiEnvelope> {
+  const auth = await requireAuth(body, ADMIN_ROLES);
+  if (!auth.ok) return err(auth.code, auth.message);
+  const admin = auth.ctx.session.username;
+  const rec = asRecord(body);
+  const username = normalize(rec.username);
+  if (!username) return err('VALIDATION', 'Username wajib diisi.');
+
+  let jenjangTerbuka: string[] | null = null;
+  if (rec.jenjang_terbuka !== null && rec.jenjang_terbuka !== undefined) {
+    if (!Array.isArray(rec.jenjang_terbuka)) {
+      return err('VALIDATION', 'jenjang_terbuka harus daftar jenjang atau null.');
+    }
+    jenjangTerbuka = [...new Set(rec.jenjang_terbuka.map((j) => String(j).trim().toUpperCase()))]
+      .filter((j) => JENJANG_SEMUA.includes(j));
+    if (jenjangTerbuka.length === 0) {
+      return err('VALIDATION', 'Pilih minimal satu jenjang, atau null untuk mengikuti jenjang utama.');
+    }
+  }
+  const semuaFitur = typeof rec.semua_fitur === 'boolean' ? rec.semua_fitur : undefined;
+
+  try {
+    return await withTransaction(async (client) => {
+      await client.query("SET LOCAL lock_timeout = '10s'");
+      const res = await client.query('SELECT peran FROM akun WHERE username = $1 FOR UPDATE', [username]);
+      const akun = res.rows[0] as { peran: string } | undefined;
+      if (!akun) return err('VALIDATION', 'Akun tidak ditemukan.');
+
+      await client.query('UPDATE akun SET jenjang_terbuka = $2 WHERE username = $1', [
+        username,
+        jenjangTerbuka,
+      ]);
+
+      let muridTerdampak: string[] = [];
+      if (semuaFitur !== undefined) {
+        if (akun.peran === 'murid') {
+          muridTerdampak = [username];
+        } else {
+          const rel = await client.query(
+            'SELECT murid FROM wali_murid WHERE pemegang = $1',
+            [username],
+          );
+          muridTerdampak = (rel.rows as Array<{ murid: string }>).map((r) => r.murid);
+        }
+        for (const murid of muridTerdampak) {
+          if (semuaFitur) {
+            for (const jenjang of JENJANG_SEMUA) {
+              await client.query(
+                `INSERT INTO akses_premium_manual
+                   (username, jenjang, tka, dibuka_oleh, alasan, berlaku_sampai,
+                    aktif, dicabut_pada, dibuat_pada, diperbarui_pada)
+                 VALUES ($1, $2, $3, $4, 'kontrol penuh pemilik', NULL,
+                         true, NULL, now(), now())
+                 ON CONFLICT (username, jenjang) DO UPDATE SET
+                   tka = EXCLUDED.tka, dibuka_oleh = EXCLUDED.dibuka_oleh,
+                   alasan = EXCLUDED.alasan, berlaku_sampai = NULL,
+                   aktif = true, dicabut_pada = NULL, diperbarui_pada = now()`,
+                [murid, jenjang, jenjang === 'K6', admin],
+              );
+            }
+          } else {
+            await client.query(
+              `UPDATE akses_premium_manual
+                  SET aktif = false, dicabut_pada = now(), diperbarui_pada = now()
+                WHERE username = $1 AND aktif = true`,
+              [murid],
+            );
+          }
+        }
+      }
+
+      await auditTx(
+        client,
+        admin,
+        'akses_pemilik_diubah',
+        `${username} (${akun.peran}): jenjang_terbuka=${jenjangTerbuka ? jenjangTerbuka.join(',') : '(ikut jenjang utama)'}` +
+          (semuaFitur === undefined
+            ? ''
+            : `; semua_fitur=${semuaFitur ? 'dibuka' : 'dicabut'} untuk ${muridTerdampak.join(',') || '(tidak ada murid terhubung)'}`),
+      );
+      return ok({ username, peran: akun.peran, jenjang_terbuka: jenjangTerbuka, semua_fitur: semuaFitur ?? null, murid_terdampak: muridTerdampak });
+    });
+  } catch (e) {
+    if (isBusyError(e)) return err('BUSY', 'Server sibuk, coba lagi sebentar.');
+    throw e;
+  }
+}
+
+
+// ============================================================
+// admin.dashboard — data dashboard pemilik /pemilik (12 Des 2026):
+// statistik ringkas + semua akun dengan jenjang/akses/langganan.
+// Khusus pemilik_admin.
+// ============================================================
+async function adminDashboard(body: Record<string, unknown>): Promise<ApiEnvelope> {
+  const auth = await requireAuth(body, ADMIN_ROLES);
+  if (!auth.ok) return err(auth.code, auth.message);
+
+  const satu = async (sql: string): Promise<number> => {
+    try {
+      const res = await query<{ n: string }>(sql, []);
+      return Number(res.rows[0]?.n) || 0;
+    } catch {
+      return 0;
+    }
+  };
+
+  const [totalAkun, murid, wali, guru, waliTerverifikasi, pendaftar7, pendaftar30,
+    muridAktif7, soalDikerjakan, langgananAktif, trialAktif, pembayaranBaru] =
+    await Promise.all([
+      satu('SELECT count(*)::text AS n FROM akun'),
+      satu("SELECT count(*)::text AS n FROM akun WHERE peran = 'murid'"),
+      satu("SELECT count(*)::text AS n FROM akun WHERE peran = 'orang_tua'"),
+      satu("SELECT count(*)::text AS n FROM akun WHERE peran = 'guru'"),
+      satu("SELECT count(*)::text AS n FROM akun WHERE peran = 'orang_tua' AND email_terverifikasi = true"),
+      satu("SELECT count(*)::text AS n FROM akun WHERE dibuat_pada >= now() - interval '7 days'"),
+      satu("SELECT count(*)::text AS n FROM akun WHERE dibuat_pada >= now() - interval '30 days'"),
+      satu("SELECT count(DISTINCT username)::text AS n FROM progres WHERE terakhir_pada >= now() - interval '7 days'"),
+      satu('SELECT coalesce(sum(percobaan),0)::text AS n FROM progres'),
+      satu("SELECT count(*)::text AS n FROM langganan WHERE habis_pada >= now()"),
+      satu("SELECT count(*)::text AS n FROM langganan WHERE trial_habis >= now()"),
+      satu("SELECT count(*)::text AS n FROM pembayaran WHERE status = 'baru'"),
+    ]);
+
+  let accounts: unknown[] = [];
+  try {
+    const res = await query(
+      `SELECT a.username, a.peran, a.nama_tampilan, a.email, a.email_terverifikasi,
+              a.jenjang, a.jenjang_terbuka, a.dibuat_oleh, a.dibuat_pada,
+              a.terkunci_sampai,
+              (SELECT count(*) FROM wali_murid w WHERE w.pemegang = a.username) AS jumlah_murid,
+              (SELECT string_agg(DISTINCT l.jenjang || ':' || l.status, ', ')
+                 FROM langganan l WHERE l.username = a.username) AS langganan,
+              EXISTS (SELECT 1 FROM akses_premium_manual m
+                       WHERE m.username = a.username AND m.aktif = true) AS premium_manual
+         FROM akun a
+        ORDER BY a.dibuat_pada DESC NULLS LAST, a.username ASC
+        LIMIT 1000`,
+      [],
+    );
+    accounts = (res.rows as Array<Record<string, unknown>>).map((row) => ({
+      username: row.username,
+      peran: row.peran,
+      nama_tampilan: row.nama_tampilan ?? null,
+      email: row.email ?? null,
+      email_terverifikasi: row.email_terverifikasi === true,
+      jenjang: row.jenjang ?? null,
+      jenjang_terbuka: Array.isArray(row.jenjang_terbuka) ? row.jenjang_terbuka : null,
+      dibuat_oleh: row.dibuat_oleh ?? null,
+      dibuat_pada: toIso(row.dibuat_pada as Date | string | null),
+      terkunci_sampai: toIso(row.terkunci_sampai as Date | string | null),
+      jumlah_murid: Number(row.jumlah_murid) || 0,
+      langganan: row.langganan ?? null,
+      premium_manual: row.premium_manual === true,
+    }));
+  } catch {
+    accounts = [];
+  }
+
+  return ok({
+    statistik: {
+      total_akun: totalAkun, murid, wali, guru,
+      wali_terverifikasi: waliTerverifikasi,
+      pendaftar_7_hari: pendaftar7, pendaftar_30_hari: pendaftar30,
+      murid_aktif_7_hari: muridAktif7, soal_dikerjakan: soalDikerjakan,
+      langganan_aktif: langgananAktif, trial_aktif: trialAktif,
+      pembayaran_baru: pembayaranBaru,
+    },
+    accounts,
+  });
+}
+
 export type AdminAkunAction =
   | 'admin.accounts.list'
   | 'admin.accounts.create'
   | 'admin.audit.list'
   | 'admin.wali.link'
   | 'admin.wali.unlink'
-  | 'admin.wali.list';
+  | 'admin.wali.list'
+  | 'admin.akun.akses'
+  | 'admin.dashboard';
 
 export const adminAkunHandlers: Record<AdminAkunAction, (body: Record<string, unknown>) => Promise<ApiEnvelope>> = {
   'admin.accounts.list': adminAccountsList,
@@ -297,4 +488,6 @@ export const adminAkunHandlers: Record<AdminAkunAction, (body: Record<string, un
   'admin.wali.link': adminWaliLink,
   'admin.wali.unlink': adminWaliUnlink,
   'admin.wali.list': adminWaliList,
+  'admin.akun.akses': adminAkunAkses,
+  'admin.dashboard': adminDashboard,
 };

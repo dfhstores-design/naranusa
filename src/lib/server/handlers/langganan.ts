@@ -754,11 +754,11 @@ export async function langgananInfo(body: Record<string, unknown>): Promise<ApiE
   const username = session.username;
 
   return withTransaction<ApiEnvelope>(async (client) => {
-    const anak: Array<{ username: string; nama_tampilan: string | null }> = [];
+    const anak: Array<{ username: string; nama_tampilan: string | null; jenjang_akun: string | null }> = [];
 
     if (peran === 'orang_tua') {
       const res = await client.query(
-        `SELECT a.username, a.nama_tampilan
+        `SELECT a.username, a.nama_tampilan, a.jenjang
            FROM wali_murid w
            JOIN akun a ON a.username = w.murid
           WHERE w.pemegang = $1
@@ -766,22 +766,24 @@ export async function langgananInfo(body: Record<string, unknown>): Promise<ApiE
         [username],
       );
 
-      for (const row of res.rows as Array<{ username: string; nama_tampilan: string | null }>) {
+      for (const row of res.rows as Array<{ username: string; nama_tampilan: string | null; jenjang: string | null }>) {
         anak.push({
           username: row.username,
           nama_tampilan: stringAtauNull(row.nama_tampilan),
+          jenjang_akun: stringAtauNull(row.jenjang),
         });
       }
     } else if (peran === 'murid') {
       const res = await client.query(
-        `SELECT username, nama_tampilan FROM akun WHERE username = $1`,
+        `SELECT username, nama_tampilan, jenjang FROM akun WHERE username = $1`,
         [username],
       );
 
-      const row = res.rows[0] as { username: string; nama_tampilan: string | null } | undefined;
+      const row = res.rows[0] as { username: string; nama_tampilan: string | null; jenjang: string | null } | undefined;
       anak.push({
         username: row ? row.username : username,
         nama_tampilan: row ? stringAtauNull(row.nama_tampilan) : null,
+        jenjang_akun: row ? stringAtauNull(row.jenjang) : null,
       });
     }
 
@@ -805,6 +807,7 @@ export async function langgananInfo(body: Record<string, unknown>): Promise<ApiE
       anakDenganLangganan.push({
         username: a.username,
         nama_tampilan: a.nama_tampilan,
+        jenjang_akun: a.jenjang_akun,
         langganan,
       });
     }
