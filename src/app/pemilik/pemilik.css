@@ -1,0 +1,36 @@
+.pemilik { max-width: 1440px; margin: 0 auto; padding: 28px 32px 64px; font-family: inherit; color: #1d2733; }
+.pemilik-kepala { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; margin-bottom: 20px; }
+.pemilik-kepala h1 { margin: 0 0 4px; font-size: 28px; }
+.pemilik-kepala p { margin: 0; color: #5b6b73; }
+.pemilik-pesan { background: #e6f4ec; border: 1px solid #1a7f4b; color: #145c36; padding: 10px 14px; border-radius: 10px; }
+.pemilik-galat { background: #fdecea; border: 1px solid #b3261e; color: #7a1a14; padding: 10px 14px; border-radius: 10px; }
+.pemilik-kartu-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 12px; margin-bottom: 20px; }
+.pemilik-kartu { background: #fff; border: 1px solid #dfe5ea; border-radius: 14px; padding: 16px; display: flex; flex-direction: column; gap: 2px; }
+.pemilik-kartu strong { font-size: 26px; }
+.pemilik-kartu span { color: #5b6b73; font-size: 13px; }
+.pemilik-panel { background: #fff; border: 1px solid #dfe5ea; border-radius: 14px; padding: 20px; margin-bottom: 20px; }
+.pemilik-panel h2 { margin: 0 0 14px; font-size: 20px; }
+.pemilik-panel h3 { margin: 0 0 10px; font-size: 16px; }
+.pemilik-switch-grid { display: flex; flex-wrap: wrap; gap: 10px; margin-bottom: 8px; }
+.pemilik-switch { padding: 10px 16px; border-radius: 999px; border: 1px solid #c8d2da; background: #f2f5f7; cursor: pointer; font-weight: 600; }
+.pemilik-switch.nyala { background: #0a5c4c; border-color: #0a5c4c; color: #fff; }
+.pemilik-saring { display: flex; gap: 10px; margin-bottom: 14px; flex-wrap: wrap; }
+.pemilik-saring input[type="search"] { flex: 1; min-width: 260px; }
+.pemilik-saring input, .pemilik-saring select,
+.pemilik-form input, .pemilik-form select { padding: 10px 12px; border: 1px solid #c8d2da; border-radius: 10px; font-size: 14px; background: #fff; }
+.pemilik-tabel-bungkus { overflow-x: auto; }
+.pemilik-tabel { width: 100%; border-collapse: collapse; font-size: 14px; }
+.pemilik-tabel th, .pemilik-tabel td { text-align: left; padding: 9px 10px; border-bottom: 1px solid #e7edf1; vertical-align: top; white-space: nowrap; }
+.pemilik-tabel th { color: #5b6b73; font-size: 12px; text-transform: uppercase; letter-spacing: .04em; }
+.pemilik-tabel tr.terpilih { background: #eef7f2; }
+.pemilik-tombol { padding: 9px 16px; border-radius: 10px; border: 1px solid #c8d2da; background: #fff; cursor: pointer; font-weight: 600; }
+.pemilik-tombol.utama { background: #0a5c4c; border-color: #0a5c4c; color: #fff; }
+.pemilik-tombol.kecil { padding: 5px 10px; font-size: 13px; }
+.pemilik-tombol:disabled { opacity: .5; cursor: not-allowed; }
+.pemilik-kelola-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 20px; }
+.pemilik-form { display: flex; flex-direction: column; gap: 12px; border: 1px solid #e7edf1; border-radius: 12px; padding: 16px; }
+.pemilik-form label { display: flex; flex-direction: column; gap: 6px; font-weight: 600; font-size: 14px; }
+.pemilik-centang { display: flex; flex-wrap: wrap; gap: 8px 16px; }
+.pemilik-centang label, .pemilik-centang-satu { flex-direction: row; align-items: center; font-weight: 400; }
+.pemilik-form .field { display: flex; flex-direction: column; gap: 6px; }
+@media (max-width: 760px) { .pemilik { padding: 18px 14px 48px; } }

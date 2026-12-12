@@ -206,3 +206,27 @@ export async function requireAuth(
 export { withTransaction };
 // Ekspos query untuk handler yang butuh query langsung (tanpa transaksi).
 export { query };
+
+/** Jenjang kunci akun murid; null = tidak dikunci (akun lama). */
+export async function bacaJenjangAkun(username: string): Promise<string | null> {
+  return (await bacaAksesJenjang(username)).jenjang;
+}
+
+/** Jenjang utama + daftar jenjang terbuka (kontrol pemilik). */
+export async function bacaAksesJenjang(
+  username: string,
+): Promise<{ jenjang: string | null; jenjang_terbuka: string[] | null }> {
+  try {
+    const res = await query<{ jenjang: string | null; jenjang_terbuka: string[] | null }>(
+      'SELECT jenjang, jenjang_terbuka FROM akun WHERE username = $1',
+      [username],
+    );
+    const row = res.rows[0];
+    return {
+      jenjang: typeof row?.jenjang === 'string' && row.jenjang !== '' ? row.jenjang : null,
+      jenjang_terbuka: Array.isArray(row?.jenjang_terbuka) ? row.jenjang_terbuka : null,
+    };
+  } catch {
+    return { jenjang: null, jenjang_terbuka: null };
+  }
+}

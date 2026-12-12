@@ -8,9 +8,11 @@ type JenjangPickerProps = {
   username: string | null | undefined;
   value: number;
   onChange: (n: number) => void;
+  /** Jenjang yang dibuka untuk akun anak; di luar itu diklik muncul pesan hubungi wali. */
+  terbuka?: number[] | null;
 };
 
-export function JenjangPicker({ value, onChange }: JenjangPickerProps) {
+export function JenjangPicker({ value, onChange, terbuka }: JenjangPickerProps) {
   const [note, setNote] = useState("");
 
   return <div className="jenjang-picker" role="group" aria-label="Pilih kelas">
@@ -24,6 +26,10 @@ export function JenjangPicker({ value, onChange }: JenjangPickerProps) {
           className={`jenjang-option${selected ? " selected" : ""}${tersedia ? "" : " segera"}`}
           aria-pressed={selected}
           onClick={() => {
+            if (terbuka && !terbuka.includes(n)) {
+              setNote("Jenjang ini belum dibuka untuk akunmu. Minta wali mengubah jenjang di tab Akun anak.");
+              return;
+            }
             if (!tersedia) {
               setNote(`Kelas ${n} masih disiapkan, tunggu ya! Nara lagi membuat soal untuk kelas ini. Balik lagi nanti, ya!`);
               return;

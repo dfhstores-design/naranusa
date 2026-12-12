@@ -610,3 +610,17 @@ dbTest('admin.pengaturan.ubah menolak kunci di luar whitelist', async () => {
   assert.equal(resNilai.ok, false);
   assert.equal(resNilai.error?.code, 'VALIDATION');
 });
+
+test('kunci jenjang: akun berjenjang hanya membuka jenjangnya, NULL bebas', async () => {
+  const { jenjangTerbuka } = await import('../src/lib/server/premium.ts');
+  assert.equal(jenjangTerbuka('K6', 'K6'), true);
+  assert.equal(jenjangTerbuka('K6', 'K4'), false);
+  assert.equal(jenjangTerbuka('K4', 'K6'), false);
+  assert.equal(jenjangTerbuka(null, 'K4'), true);
+  assert.equal(jenjangTerbuka(null, 'K6'), true);
+  assert.equal(jenjangTerbuka(undefined, 'K6'), true);
+  // Kontrol pemilik: daftar terbuka mengalahkan jenjang utama.
+  assert.equal(jenjangTerbuka('K4', 'K6', ['K4', 'K6']), true);
+  assert.equal(jenjangTerbuka('K4', 'K5', ['K4', 'K6']), false);
+  assert.equal(jenjangTerbuka(null, 'K1', ['K1', 'K2', 'K3', 'K4', 'K5', 'K6']), true);
+});

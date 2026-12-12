@@ -607,9 +607,9 @@ export async function anakBuat(body: Body, ctx?: AuthContext | { token?: unknown
       const hash = hashPasswordBaru(password as string);
       await client.query(
         `INSERT INTO akun (username, peran, password_hash, salt, hash_ver, gagal_beruntun,
-          terkunci_sampai, dibuat_oleh, dibuat_pada, nama_tampilan)
-         VALUES ($1, 'murid', $2, '', 'bcrypt-10', 0, NULL, $3, NOW(), $4)`,
-        [username, hash, wali, namaTampilan],
+          terkunci_sampai, dibuat_oleh, dibuat_pada, nama_tampilan, jenjang)
+         VALUES ($1, 'murid', $2, '', 'bcrypt-10', 0, NULL, $3, NOW(), $4, $5)`,
+        [username, hash, wali, namaTampilan, jenjang],
       );
       await client.query(
         `INSERT INTO wali_murid (pemegang, murid, peran_pemegang, dibuat_oleh, dibuat_pada)
@@ -637,6 +637,71 @@ export async function anakBuat(body: Body, ctx?: AuthContext | { token?: unknown
 }
 
 // ============================================================
+// anak.ubahJenjang — wali mengubah jenjang anaknya (tercatat audit);
+// pemilik_admin semua murid, boleh melepas kunci (jenjang null).
+// Keputusan Andri 12 Des 2026 (pop-up C).
+// ============================================================
+export async function anakUbahJenjang(body: Body, ctx?: AuthContext | { token?: unknown }): Promise<ApiEnvelope> {
+  const token = (ctx as { token?: unknown } | undefined)?.token ?? body.token;
+  const auth = await requireAuth({ ...body, token }, ['orang_tua', 'pemilik_admin']);
+  if (!auth.ok) return err(auth.code, auth.message);
+  const pelaku = auth.ctx.session.username;
+  const peranPelaku = auth.ctx.session.peran;
+
+  const username = normalizeUsername(body.username);
+  const jenjangBaru =
+    body.jenjang === null
+      ? null
+      : typeof body.jenjang === 'string'
+        ? body.jenjang.trim().toUpperCase()
+        : '';
+  if (jenjangBaru !== null && !(JENJANG_VALID as readonly string[]).includes(jenjangBaru)) {
+    return err('VALIDATION', 'Jenjang harus salah satu dari K1–K6.');
+  }
+  if (jenjangBaru === null && peranPelaku !== 'pemilik_admin') {
+    return err('FORBIDDEN', 'Hanya admin yang bisa melepas kunci jenjang.');
+  }
+
+  try {
+    const hasil = await withTransaction(async (client) => {
+      const res = await client.query(
+        'SELECT peran, jenjang FROM akun WHERE username = $1 FOR UPDATE',
+        [username],
+      );
+      const akun = res.rows[0] as { peran: string; jenjang: string | null } | undefined;
+      if (!akun || akun.peran !== 'murid') return 'tidak-ada' as const;
+      if (peranPelaku === 'orang_tua') {
+        const rel = await client.query(
+          `SELECT 1 FROM wali_murid
+            WHERE pemegang = $1 AND murid = $2 AND peran_pemegang = 'orang_tua'`,
+          [pelaku, username],
+        );
+        if (rel.rowCount === 0) return 'bukan-anaknya' as const;
+      }
+      await client.query('UPDATE akun SET jenjang = $2 WHERE username = $1', [
+        username,
+        jenjangBaru,
+      ]);
+      await auditTx(
+        client,
+        pelaku,
+        'jenjang_diubah',
+        `${username}: ${akun.jenjang ?? '(bebas)'} -> ${jenjangBaru ?? '(bebas)'}`,
+      );
+      return 'ok' as const;
+    });
+    if (hasil === 'tidak-ada') return err('VALIDATION', 'Akun anak tidak ditemukan.');
+    if (hasil === 'bukan-anaknya') {
+      return err('FORBIDDEN', 'Anak ini tidak terhubung dengan akun wali Anda.');
+    }
+  } catch (e) {
+    if (isBusyError(e)) return err('BUSY', 'Server sibuk, coba lagi sebentar.');
+    throw e;
+  }
+  return ok({ username, jenjang: jenjangBaru });
+}
+
+// ============================================================
 // Router untuk mempermudah pemetaan aksi -> handler
 // ============================================================
 export const pendaftaranHandlers = {
@@ -648,6 +713,7 @@ export const pendaftaranHandlers = {
   'pendaftaran.gantiEmail': pendaftaranGantiEmail,
   'pendaftaran.mintaBantuan': pendaftaranMintaBantuan,
   'anak.buat': anakBuat,
+  'anak.ubahJenjang': anakUbahJenjang,
 } as const;
 
 export type PendaftaranAction = keyof typeof pendaftaranHandlers;

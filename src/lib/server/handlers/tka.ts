@@ -1,7 +1,7 @@
 import { err, ok, type ApiEnvelope } from '../errors.ts';
 import { query, withTransaction } from '../db.ts';
 import { requireAuth } from '../auth.ts';
-import { butuhPremium } from '../premium.ts';
+import { bolehJenjang, butuhPremium, PESAN_JENJANG_TERKUNCI } from '../premium.ts';
 import { shuffleArray } from './latihan.ts';
 import {
   tkaSusunPaket_,
@@ -184,6 +184,9 @@ export const tkaHandlers: Record<TkaAction, (body: Body) => Promise<ApiEnvelope>
   'tka.getPackage': async (body) => {
     const auth = await requireAuth(body, ['murid']);
     if (!auth.ok) return err(auth.code, auth.message);
+    if (!(await bolehJenjang(auth.ctx.session.username, 'K6'))) {
+      return err('FORBIDDEN', PESAN_JENJANG_TERKUNCI);
+    }
     const username = auth.ctx.session.username;
 
     const gate = await withTransaction(async (client) =>
@@ -239,6 +242,9 @@ export const tkaHandlers: Record<TkaAction, (body: Body) => Promise<ApiEnvelope>
   'tka.submit': async (body) => {
     const auth = await requireAuth(body, ['murid']);
     if (!auth.ok) return err(auth.code, auth.message);
+    if (!(await bolehJenjang(auth.ctx.session.username, 'K6'))) {
+      return err('FORBIDDEN', PESAN_JENJANG_TERKUNCI);
+    }
     const username = auth.ctx.session.username;
 
     const gate = await withTransaction(async (client) =>
@@ -354,6 +360,9 @@ export const tkaHandlers: Record<TkaAction, (body: Body) => Promise<ApiEnvelope>
   'tka.followUp': async (body) => {
     const auth = await requireAuth(body, ['murid']);
     if (!auth.ok) return err(auth.code, auth.message);
+    if (!(await bolehJenjang(auth.ctx.session.username, 'K6'))) {
+      return err('FORBIDDEN', PESAN_JENJANG_TERKUNCI);
+    }
     const username = auth.ctx.session.username;
 
     const gate = await withTransaction(async (client) =>

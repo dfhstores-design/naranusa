@@ -11,7 +11,7 @@ import { readJenjang } from "@/lib/jenjang";
 import { clearSessionToken, readSessionToken } from "@/lib/session";
 
 export type AppRole = "murid" | "orang_tua" | "guru" | "pemilik_admin";
-export type SessionUser = { username: string; peran: AppRole; nama_tampilan?: string; karakter?: StudentCharacterName };
+export type SessionUser = { username: string; peran: AppRole; nama_tampilan?: string; karakter?: StudentCharacterName; jenjang?: string | null; jenjang_terbuka?: string[] | null };
 type NavLinkItem = { href: string; label: string; icon: typeof BookOpen; onClick?: (event: ReactMouseEvent) => void };
 const SessionContext = createContext<SessionUser | null>(null);
 const SessionUpdateContext = createContext<((patch: Partial<SessionUser>) => void) | null>(null);
@@ -39,8 +39,8 @@ export default function AppShell({ children, audience, title }: { children: Reac
       router.replace("/masuk");
       return () => { active = false; };
     }
-    gasAction<{ ok: true; username: string; peran: AppRole; nama_tampilan?: string; karakter?: StudentCharacterName }>("me.get", { token })
-      .then((result) => { if (active) setUser({ username: result.username, peran: result.peran, nama_tampilan: result.nama_tampilan || undefined, karakter: result.karakter || "nara" }); })
+    gasAction<{ ok: true; username: string; peran: AppRole; nama_tampilan?: string; karakter?: StudentCharacterName; jenjang?: string | null; jenjang_terbuka?: string[] | null }>("me.get", { token })
+      .then((result) => { if (active) setUser({ username: result.username, peran: result.peran, nama_tampilan: result.nama_tampilan || undefined, karakter: result.karakter || "nara", jenjang: result.jenjang || null, jenjang_terbuka: result.jenjang_terbuka || null }); })
       .catch((error: unknown) => {
         if (!active) return;
         if (error instanceof ApiError && error.code === "UNAUTHORIZED") {

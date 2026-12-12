@@ -3,18 +3,19 @@ import Image from "next/image";
 
 import Link from "next/link";
 import { FormEvent, useEffect, useState } from "react";
-import { ArrowRight, Eye, EyeOff, LockKeyhole } from "lucide-react";
+import { ArrowRight } from "lucide-react";
 import "@fontsource-variable/nunito";
 import { CharacterArt } from "@/components/character-art";
 import { SceneBanner } from "@/components/scene-banner";
 import "@/components/mockup.css";
 import { gasAction } from "@/lib/api";
+import { PasswordField, kataSandiValid } from "@/components/password-field";
 
 export default function LupaPasswordPage() {
   const [token, setToken] = useState("");
   const [emailAtauUsername, setEmailAtauUsername] = useState("");
   const [passwordBaru, setPasswordBaru] = useState("");
-  const [showPassword, setShowPassword] = useState(false);
+  const [konfirmasi, setKonfirmasi] = useState("");
   const [pesan, setPesan] = useState("");
   const [sukses, setSukses] = useState(false);
   const [sibuk, setSibuk] = useState(false);
@@ -72,10 +73,9 @@ export default function LupaPasswordPage() {
             <>
               <p className="muted">Masukkan kata sandi baru untuk akun Anda. Kata sandi minimal 8 karakter (wali) atau 6 karakter (anak), harus ada angka, huruf, dan simbol, tanpa spasi.</p>
               <form onSubmit={simpanPasswordBaru} className="stack-form">
-                <label htmlFor="password-baru">Kata sandi baru</label>
-                <div className="input-with-icon password-input"><LockKeyhole size={19} aria-hidden="true" /><input id="password-baru" name="password" type={showPassword ? "text" : "password"} autoComplete="new-password" required value={passwordBaru} onChange={(event) => setPasswordBaru(event.target.value)} placeholder="Kata sandi baru" /><button type="button" className="password-toggle" aria-label={showPassword ? "Sembunyikan kata sandi" : "Tampilkan kata sandi"} aria-pressed={showPassword} onClick={() => setShowPassword((visible) => !visible)}>{showPassword ? <EyeOff size={20} aria-hidden="true" /> : <Eye size={20} aria-hidden="true" />}</button></div>
+                <PasswordField id="password-baru" label="Kata sandi baru" value={passwordBaru} onChange={setPasswordBaru} minimal={8} placeholder="Kata sandi baru" konfirmasi={konfirmasi} onKonfirmasiChange={setKonfirmasi} />
                 {pesan && <p className="notice" role="alert">{pesan}</p>}
-                <button type="submit" className="button primary full" disabled={sibuk}>{sibuk ? "Sedang menyimpan…" : <>Simpan kata sandi baru <ArrowRight size={19} aria-hidden="true" /></>}</button>
+                <button type="submit" className="button primary full" disabled={sibuk || !kataSandiValid(passwordBaru, 8) || konfirmasi !== passwordBaru}>{sibuk ? "Sedang menyimpan…" : <>Simpan kata sandi baru <ArrowRight size={19} aria-hidden="true" /></>}</button>
               </form>
             </>
           ) : (

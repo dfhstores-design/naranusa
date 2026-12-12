@@ -82,11 +82,23 @@ function DashboardContent() {
     return () => { active = false; };
   }, []);
 
+  const jenjangKunci = user?.jenjang ? Number(user.jenjang.replace("K", "")) || null : null;
+  const jenjangTerbuka = user?.jenjang_terbuka?.length
+    ? user.jenjang_terbuka.map((j) => Number(j.replace("K", ""))).filter(Boolean)
+    : jenjangKunci
+      ? [jenjangKunci]
+      : null;
+
   useEffect(() => {
     if (!user?.username) return;
-    setJenjang(readJenjang(user.username));
-    setJenjangBaru(readJenjangBaru(user.username));
-  }, [user?.username]);
+    if (jenjangKunci) {
+      saveJenjang(user.username, jenjangKunci);
+      setJenjang(jenjangKunci);
+    } else {
+      setJenjang(readJenjang(user.username));
+    }
+    setJenjangBaru(jenjangKunci ? null : readJenjangBaru(user.username));
+  }, [user?.username, jenjangKunci]);
 
   function pilihJenjang(n: number) {
     saveJenjang(user?.username, n);
@@ -127,7 +139,7 @@ function DashboardContent() {
       <button type="button" className="jenjang-pill" aria-expanded={pickerOpen} aria-label="Ganti kelas" onClick={() => setPickerOpen((v) => !v)}>{jenjangLabel(jenjang)} ▾</button>
     </header>
 
-    {pickerOpen && <JenjangPicker username={user?.username} value={jenjang} onChange={pilihJenjang} />}
+    {pickerOpen && <JenjangPicker username={user?.username} value={jenjang} onChange={pilihJenjang} terbuka={jenjangTerbuka} />}
     {jenjangBaru !== null && <KartuJenjangBaru jenjang={jenjangBaru} onCoba={() => tutupKartuBaru(true)} onNanti={() => tutupKartuBaru(false)} />}
     {bannerText && <div className="notice" role="status">{bannerText}</div>}
 

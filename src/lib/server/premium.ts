@@ -1,5 +1,6 @@
 import type { PoolClient } from 'pg';
 import { auditTx } from './handlers/auth.ts';
+import { bacaAksesJenjang } from './auth.ts';
 
 export type Jenjang = 'K1' | 'K2' | 'K3' | 'K4' | 'K5' | 'K6';
 export type StatusLangganan = 'trial' | 'aktif' | 'tenggang' | 'habis' | 'gratis';
@@ -432,4 +433,33 @@ export function fiturBerbayarLatihan(
 
 export function perluPremiumLatihan(mode: string, jumlahBabTopik: number): boolean {
   return fiturBerbayarLatihan(mode, jumlahBabTopik) !== null;
+}
+
+// ============================================================
+// Kunci jenjang anak (Slice 5, 12 Des 2026)
+// Akun murid berjenjang hanya membuka jenjang itu; NULL = bebas
+// (akun lama). Keputusan Andri: jenjang lain tetap tampil, diklik
+// muncul pesan hubungi wali.
+// ============================================================
+export const PESAN_JENJANG_TERKUNCI =
+  'Jenjang ini belum dibuka untuk akunmu. Minta wali mengubah jenjang di tab Akun anak.';
+
+export function jenjangTerbuka(
+  jenjangAkun: string | null | undefined,
+  jenjangWajib: Jenjang,
+  daftarTerbuka?: string[] | null,
+): boolean {
+  // Kontrol pemilik: daftar jenjang terbuka mengalahkan jenjang utama.
+  if (Array.isArray(daftarTerbuka)) return daftarTerbuka.includes(jenjangWajib);
+  if (!jenjangAkun) return true;
+  return jenjangAkun === jenjangWajib;
+}
+
+/** true bila murid boleh membuka jenjang ini. */
+export async function bolehJenjang(
+  username: string,
+  jenjangWajib: Jenjang,
+): Promise<boolean> {
+  const akses = await bacaAksesJenjang(username);
+  return jenjangTerbuka(akses.jenjang, jenjangWajib, akses.jenjang_terbuka);
 }

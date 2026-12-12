@@ -7,6 +7,7 @@ import { CharacterArt } from "@/components/character-art";
 import { subjects, topics } from "@/content/curriculum";
 import { ApiError, gasAction, ProgressRow } from "@/lib/api";
 import { readSessionToken } from "@/lib/session";
+import { PasswordField, kataSandiValid } from "@/components/password-field";
 import "./adult-alignment.css";
 
 type AdminQuestion = {
@@ -23,7 +24,7 @@ type WorkTab = "marked" | "accounts" | "links" | "audit" | "progress" | "langgan
 type HargaLangganan = { standar_30: number | null; standar_90: number | null; k6tka_30: number | null; k6tka_90: number | null };
 type StatusLangganan = "trial" | "aktif" | "tenggang" | "habis" | "gratis";
 type LanggananAnak = { jenjang: string; status: StatusLangganan; premium: boolean; tka: boolean; dalam_tenggang: boolean; trial_tersisa_hari: number | null; habis_pada: string | null };
-type AnakLangganan = { username: string; nama_tampilan: string | null; langganan: LanggananAnak[] };
+type AnakLangganan = { username: string; nama_tampilan: string | null; jenjang_akun?: string | null; langganan: LanggananAnak[] };
 type InfoWali = { switch: FeatureSwitches; harga: HargaLangganan; tautan_bayar: string | null; anak: AnakLangganan[] };
 type PembayaranRow = { id: string; ref_id: string; event: string; email_pembeli: string | null; nama_pembeli: string | null; produk: string | null; jumlah_bayar: number | null; jumlah_terima: number | null; utm_content: string | null; status: string; username_murid: string | null; jenjang: string | null; diproses_oleh: string | null; diproses_pada: string | null; dibuat_pada: string };
 
@@ -70,6 +71,15 @@ function WorkbenchContent() {
   const [aktPaket, setAktPaket] = useState<"standar" | "k6_tka">("standar");
   const [aktDurasi, setAktDurasi] = useState<"30" | "90">("30");
   const [aktUpgrade, setAktUpgrade] = useState(false);
+  const [konfirmasiAnak, setKonfirmasiAnak] = useState("");
+  const [konfirmasiReset, setKonfirmasiReset] = useState("");
+  const [konfirmasiAkun, setKonfirmasiAkun] = useState("");
+  const [akunJenjang, setAkunJenjang] = useState("K4");
+  const [ubahJenjangPilihan, setUbahJenjangPilihan] = useState<Record<string, string>>({});
+  const [aksesUsername, setAksesUsername] = useState("");
+  const [aksesJenjang, setAksesJenjang] = useState<string[]>([]);
+  const [aksesIkutUtama, setAksesIkutUtama] = useState(false);
+  const [aksesSemuaFitur, setAksesSemuaFitur] = useState<"tetap" | "buka" | "cabut">("tetap");
 
   const isOwner = user?.peran === "pemilik_admin";
   const displayedTabs = useMemo(() => {
@@ -150,6 +160,7 @@ function WorkbenchContent() {
       if (tab === "audit" && isOwner) await loadAudit();
       if (tab === "langganan" && isOwner) await Promise.all([loadPengaturan(), loadPembayaran()]);
       if (tab === "langganan" && user?.peran === "orang_tua") await loadInfoWali();
+      if (tab === "accounts" && user?.peran === "orang_tua") await loadInfoWali();
       if (tab === "progress" && user?.peran === "orang_tua" && childUsername.trim()) await loadChildProgress();
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : "Data belum bisa dimuat.");
@@ -219,7 +230,7 @@ function WorkbenchContent() {
   async function createAccount(event: FormEvent<HTMLFormElement>) {
     event.preventDefault(); setBusy(true); setError(""); setMessage("");
     try {
-      await run("admin.accounts.create", { username, peran: role, password });
+      await run("admin.accounts.create", { username, peran: role, password, jenjang: role === "murid" ? akunJenjang : undefined });
       setMessage(`Akun ${username} berhasil dibuat.`); setUsername(""); setPassword(""); await loadAccounts();
     } catch (reason) { setError(reason instanceof Error ? reason.message : "Akun belum dibuat."); }
     finally { setBusy(false); }
@@ -231,6 +242,32 @@ function WorkbenchContent() {
       await run("anak.buat", { username: anakUsername, password: anakPassword, jenjang: anakJenjang, nama_tampilan: anakNama });
       setMessage(`Akun anak ${anakUsername} berhasil dibuat.`); setAnakUsername(""); setAnakPassword(""); setAnakNama(""); setAnakJenjang("K4");
     } catch (reason) { setError(reason instanceof Error ? reason.message : "Akun anak belum dibuat."); }
+    finally { setBusy(false); }
+  }
+
+  async function ubahJenjangAnak(usernameAnak: string) {
+    const jenjang = ubahJenjangPilihan[usernameAnak];
+    if (!jenjang) return;
+    setBusy(true); setError(""); setMessage("");
+    try {
+      await run("anak.ubahJenjang", { username: usernameAnak, jenjang });
+      setMessage(`Jenjang ${usernameAnak} diubah ke Kelas ${jenjang.replace("K", "")}.`);
+      await loadInfoWali();
+    } catch (reason) { setError(reason instanceof Error ? reason.message : "Jenjang belum diubah."); }
+    finally { setBusy(false); }
+  }
+
+  async function simpanAksesPemilik(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setBusy(true); setError(""); setMessage("");
+    try {
+      const result = await run<{ ok: true; username: string; peran: string; murid_terdampak: string[] }>("admin.akun.akses", {
+        username: aksesUsername.trim(),
+        jenjang_terbuka: aksesIkutUtama ? null : aksesJenjang,
+        ...(aksesSemuaFitur === "tetap" ? {} : { semua_fitur: aksesSemuaFitur === "buka" }),
+      });
+      setMessage(`Akses ${result.username} (${result.peran}) diperbarui${result.murid_terdampak.length ? `; fitur berlaku untuk ${result.murid_terdampak.join(", ")}` : ""}.`);
+    } catch (reason) { setError(reason instanceof Error ? reason.message : "Akses belum diubah."); }
     finally { setBusy(false); }
   }
 
@@ -324,9 +361,12 @@ function WorkbenchContent() {
     </section>}
 
     {tab === "accounts" && <section className="admin-panel"><div className="panel-heading"><div><p className="eyebrow">AKUN PILOT</p><h2>{isOwner ? "Kelola akun" : "Akun anak & reset kata sandi"}</h2><p>{isOwner ? "Akun dibuat oleh pemilik/admin; anak tidak dapat mendaftar sendiri." : "Buat akun untuk anakmu, atau reset kata sandi murid yang terhubung dengan akunmu."}</p></div></div><div className="account-tools">
-      {user?.peran === "orang_tua" && <form className="tool-card stack-form" onSubmit={createChild}><h3><Users size={19} /> Buat akun anak</h3><label htmlFor="child-user">Username anak</label><input id="child-user" value={anakUsername} onChange={(event) => setAnakUsername(event.target.value)} required minLength={4} maxLength={24} autoComplete="off" /><label htmlFor="child-pass">Kata sandi anak</label><input id="child-pass" type="password" value={anakPassword} onChange={(event) => setAnakPassword(event.target.value)} required minLength={6} autoComplete="new-password" /><small>Minimal 6 karakter, harus ada angka, huruf, dan simbol, tanpa spasi.</small><label htmlFor="child-jenjang">Jenjang</label><select id="child-jenjang" value={anakJenjang} onChange={(event) => setAnakJenjang(event.target.value)}><option value="K1">Kelas 1</option><option value="K2">Kelas 2</option><option value="K3">Kelas 3</option><option value="K4">Kelas 4</option><option value="K5">Kelas 5</option><option value="K6">Kelas 6</option></select><label htmlFor="child-nama">Nama tampilan</label><input id="child-nama" value={anakNama} onChange={(event) => setAnakNama(event.target.value)} required autoComplete="off" /><button className="button primary" disabled={busy}>Buat akun anak <Plus size={17} /></button></form>}
-      <form className="tool-card stack-form" onSubmit={resetPassword}><h3><LockKeyhole size={19} /> Reset kata sandi</h3><label htmlFor="target-user">Username murid</label><input id="target-user" value={targetUsername} onChange={(event) => setTargetUsername(event.target.value)} required autoComplete="off" /><label htmlFor="new-pass">Kata sandi baru</label><input id="new-pass" type="password" value={newPassword} onChange={(event) => setNewPassword(event.target.value)} required minLength={6} autoComplete="new-password" /><small>Minimal 6 karakter (anak) / 8 karakter (dewasa), harus ada angka, huruf, dan simbol, tanpa spasi. Server memeriksa izin dan aturannya.</small><button className="button secondary" disabled={busy}>Simpan kata sandi</button></form>
-      {isOwner && <form className="tool-card stack-form" onSubmit={createAccount}><h3><Users size={19} /> Buat akun</h3><label htmlFor="new-user">Username</label><input id="new-user" value={username} onChange={(event) => setUsername(event.target.value)} required minLength={3} maxLength={32} autoComplete="off" /><label htmlFor="new-role">Peran</label><select id="new-role" value={role} onChange={(event) => setRole(event.target.value as AppRole)}><option value="murid">Murid</option><option value="orang_tua">Orang tua</option><option value="guru">Guru</option><option value="pemilik_admin">Pemilik/admin</option></select><label htmlFor="new-user-pass">Kata sandi awal</label><input id="new-user-pass" type="password" value={password} onChange={(event) => setPassword(event.target.value)} required minLength={role === "murid" ? 6 : 8} autoComplete="new-password" /><button className="button primary" disabled={busy}>Buat akun <Plus size={17} /></button></form>}
+      {user?.peran === "orang_tua" && <form className="tool-card stack-form" onSubmit={createChild}><h3><Users size={19} /> Buat akun anak</h3><label htmlFor="child-user">Username anak</label><input id="child-user" value={anakUsername} onChange={(event) => setAnakUsername(event.target.value)} required minLength={4} maxLength={24} autoComplete="off" /><PasswordField id="child-pass" label="Kata sandi anak" value={anakPassword} onChange={setAnakPassword} minimal={6} konfirmasi={konfirmasiAnak} onKonfirmasiChange={setKonfirmasiAnak} /><label htmlFor="child-jenjang">Jenjang</label><select id="child-jenjang" value={anakJenjang} onChange={(event) => setAnakJenjang(event.target.value)}><option value="K1">Kelas 1</option><option value="K2">Kelas 2</option><option value="K3">Kelas 3</option><option value="K4">Kelas 4</option><option value="K5">Kelas 5</option><option value="K6">Kelas 6</option></select><label htmlFor="child-nama">Nama tampilan</label><input id="child-nama" value={anakNama} onChange={(event) => setAnakNama(event.target.value)} required autoComplete="off" /><button className="button primary" disabled={busy || !kataSandiValid(anakPassword, 6) || konfirmasiAnak !== anakPassword}>Buat akun anak <Plus size={17} /></button></form>}
+      {user?.peran === "orang_tua" && <div className="tool-card stack-form"><h3><Users size={19} /> Jenjang anak</h3><small>Anak hanya membuka jenjang yang dipilih di sini. Perubahan tercatat.</small>{(infoWali?.anak || []).map((anak) => <div className="account-row" key={anak.username}><span><strong>{anak.nama_tampilan || anak.username}</strong><small>{anak.username} · {anak.jenjang_akun ? `Kelas ${anak.jenjang_akun.replace("K", "")}` : "semua jenjang"}</small></span><span style={{ display: "flex", gap: 6 }}><select aria-label={`Jenjang ${anak.username}`} value={ubahJenjangPilihan[anak.username] || anak.jenjang_akun || "K4"} onChange={(event) => setUbahJenjangPilihan((prev) => ({ ...prev, [anak.username]: event.target.value }))}><option value="K1">Kelas 1</option><option value="K2">Kelas 2</option><option value="K3">Kelas 3</option><option value="K4">Kelas 4</option><option value="K5">Kelas 5</option><option value="K6">Kelas 6</option></select><button type="button" className="button tiny secondary" disabled={busy} onClick={() => void ubahJenjangAnak(anak.username)}>Simpan</button></span></div>)}{!busy && (infoWali?.anak || []).length === 0 && <p className="empty-state">Belum ada akun anak.</p>}</div>}
+      <form className="tool-card stack-form" onSubmit={resetPassword}><h3><LockKeyhole size={19} /> Reset kata sandi</h3><label htmlFor="target-user">Username murid</label><input id="target-user" value={targetUsername} onChange={(event) => setTargetUsername(event.target.value)} required autoComplete="off" /><PasswordField id="new-pass" label="Kata sandi baru" value={newPassword} onChange={setNewPassword} minimal={6} konfirmasi={konfirmasiReset} onKonfirmasiChange={setKonfirmasiReset} /><small>Untuk akun dewasa minimal 8 karakter. Server memeriksa izin dan aturannya.</small><button className="button secondary" disabled={busy || !kataSandiValid(newPassword, 6) || konfirmasiReset !== newPassword}>Simpan kata sandi</button></form>
+      {isOwner && <form className="tool-card stack-form" onSubmit={createAccount}><h3><Users size={19} /> Buat akun</h3><label htmlFor="new-user">Username</label><input id="new-user" value={username} onChange={(event) => setUsername(event.target.value)} required minLength={3} maxLength={32} autoComplete="off" /><label htmlFor="new-role">Peran</label><select id="new-role" value={role} onChange={(event) => setRole(event.target.value as AppRole)}><option value="murid">Murid</option><option value="orang_tua">Orang tua</option><option value="guru">Guru</option><option value="pemilik_admin">Pemilik/admin</option></select>{role === "murid" && <><label htmlFor="new-user-jenjang">Jenjang</label><select id="new-user-jenjang" value={akunJenjang} onChange={(event) => setAkunJenjang(event.target.value)}><option value="K1">Kelas 1</option><option value="K2">Kelas 2</option><option value="K3">Kelas 3</option><option value="K4">Kelas 4</option><option value="K5">Kelas 5</option><option value="K6">Kelas 6</option></select></>}<PasswordField id="new-user-pass" label="Kata sandi awal" value={password} onChange={setPassword} minimal={role === "murid" ? 6 : 8} konfirmasi={konfirmasiAkun} onKonfirmasiChange={setKonfirmasiAkun} /><button className="button primary" disabled={busy || !kataSandiValid(password, role === "murid" ? 6 : 8) || konfirmasiAkun !== password}>Buat akun <Plus size={17} /></button></form>}
+      {isOwner && <div className="tool-card stack-form"><h3><ShieldCheck size={19} /> Dashboard pemilik</h3><small>Untuk mengelola semua akun dari laptop, buka dashboard lebar khusus pemilik.</small><a className="button primary" href="/naranusa/pemilik/">Buka dashboard pemilik</a></div>}
+      {isOwner && <form className="tool-card stack-form" onSubmit={simpanAksesPemilik}><h3><ShieldCheck size={19} /> Kontrol akses pemilik</h3><small>Buka satu jenjang, beberapa jenjang, semua jenjang, dan/atau semua fitur untuk anak, orang tua, atau guru. Untuk orang tua/guru, semua fitur berlaku ke murid yang terhubung.</small><label htmlFor="akses-user">Username</label><input id="akses-user" value={aksesUsername} onChange={(event) => setAksesUsername(event.target.value)} required autoComplete="off" placeholder="Username anak / orang tua / guru" /><label>Jenjang yang dibuka</label><div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>{["K1", "K2", "K3", "K4", "K5", "K6"].map((j) => <label key={j} style={{ display: "inline-flex", gap: 4, alignItems: "center", fontWeight: 400 }}><input type="checkbox" style={{ width: "auto", minHeight: "auto" }} disabled={aksesIkutUtama} checked={aksesJenjang.includes(j)} onChange={(event) => setAksesJenjang((prev) => event.target.checked ? [...prev, j] : prev.filter((x) => x !== j))} /> Kelas {j.replace("K", "")}</label>)}</div><label style={{ display: "flex", gap: 8, alignItems: "flex-start", fontWeight: 400 }}><input type="checkbox" style={{ width: "auto", minHeight: "auto", marginTop: 4 }} checked={aksesIkutUtama} onChange={(event) => setAksesIkutUtama(event.target.checked)} /> <span>Ikuti jenjang utama anak (hapus daftar khusus)</span></label><label htmlFor="akses-fitur">Semua fitur berbayar</label><select id="akses-fitur" value={aksesSemuaFitur} onChange={(event) => setAksesSemuaFitur(event.target.value as "tetap" | "buka" | "cabut")}><option value="tetap">Tidak diubah</option><option value="buka">Buka semua fitur (semua jenjang + TKA)</option><option value="cabut">Cabut akses manual</option></select><button className="button primary" disabled={busy || (!aksesIkutUtama && aksesJenjang.length === 0)}>Simpan akses <ShieldCheck size={17} /></button></form>}
       {isOwner && <div className="tool-card account-list"><h3><Users size={19} /> Akun yang tersedia</h3><button className="button tiny secondary" onClick={() => void refresh()}>Muat ulang</button>{accounts.map((item) => <div className="account-row" key={item.username}><span><strong>{item.username}</strong><small>{roleLabel(item.peran)}</small></span>{item.terkunci_sampai && <span className="status-pill">Terkunci sementara</span>}</div>)}</div>}
     </div></section>}
 

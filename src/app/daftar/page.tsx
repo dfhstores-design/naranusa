@@ -3,12 +3,13 @@ import Image from "next/image";
 
 import Link from "next/link";
 import { FormEvent, useEffect, useRef, useState } from "react";
-import { ArrowRight, Eye, EyeOff, LockKeyhole, Mail, UserRound } from "lucide-react";
+import { ArrowRight, Mail, UserRound } from "lucide-react";
 import "@fontsource-variable/nunito";
 import { CharacterArt } from "@/components/character-art";
 import { SceneBanner } from "@/components/scene-banner";
 import "@/components/mockup.css";
 import { gasAction } from "@/lib/api";
+import { PasswordField, kataSandiValid } from "@/components/password-field";
 
 type CekResponse = { ok: true; tersedia: boolean };
 type DaftarResponse = { ok: true; username: string; email: string; verifikasiTerkirim: boolean; verifikasiBelumDikonfigurasi: boolean };
@@ -24,7 +25,7 @@ export default function DaftarPage() {
   const [noHp, setNoHp] = useState("");
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
-  const [showPassword, setShowPassword] = useState(false);
+  const [konfirmasi, setKonfirmasi] = useState("");
   const [persetujuan, setPersetujuan] = useState(false);
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState(false);
@@ -111,12 +112,11 @@ export default function DaftarPage() {
                 <label htmlFor="username">Username</label>
                 <div className="input-with-icon"><UserRound size={19} aria-hidden="true" /><input id="username" name="username" autoComplete="username" required value={username} onChange={(event) => setUsername(event.target.value)} placeholder="Username akun wali" /></div>
                 {petunjukUsername && <p className="privacy-note" role="status">{petunjukUsername}</p>}
-                <label htmlFor="password">Kata sandi</label>
-                <div className="input-with-icon password-input"><LockKeyhole size={19} aria-hidden="true" /><input id="password" name="password" type={showPassword ? "text" : "password"} autoComplete="new-password" required value={password} onChange={(event) => setPassword(event.target.value)} placeholder="Minimal 8 karakter" /><button type="button" className="password-toggle" aria-label={showPassword ? "Sembunyikan kata sandi" : "Tampilkan kata sandi"} aria-pressed={showPassword} onClick={() => setShowPassword((visible) => !visible)}>{showPassword ? <EyeOff size={20} aria-hidden="true" /> : <Eye size={20} aria-hidden="true" />}</button></div>
-                <p className="privacy-note">Kata sandi minimal 8 karakter, harus ada angka, huruf, dan simbol, tanpa spasi. Tidak ada batas maksimal. Contoh: Kucing-2026!</p>
+                <PasswordField id="password" label="Kata sandi" value={password} onChange={setPassword} minimal={8} konfirmasi={konfirmasi} onKonfirmasiChange={setKonfirmasi} />
+                <p className="privacy-note">Tidak ada batas maksimal. Contoh: Kucing-2026!</p>
                 <label style={{ display: "flex", flexDirection: "row", alignItems: "flex-start", gap: 8, fontWeight: 400 }}><input type="checkbox" style={{ width: "auto", minHeight: "auto", marginTop: 4 }} checked={persetujuan} onChange={(event) => setPersetujuan(event.target.checked)} /> <span>Saya sudah membaca dan menyetujui <Link href="/privasi/">Kebijakan Privasi</Link> dan <Link href="/syarat/">Syarat dan Ketentuan</Link> NaraNusa, termasuk persetujuan pemrosesan data anak saya.</span></label>
                 {message && <p className="notice" role="alert">{message}</p>}
-                <button type="submit" className="button primary full" disabled={busy}>{busy ? "Sedang mendaftar…" : <>Daftar <ArrowRight size={19} aria-hidden="true" /></>}</button>
+                <button type="submit" className="button primary full" disabled={busy || !kataSandiValid(password, 8) || konfirmasi !== password}>{busy ? "Sedang mendaftar…" : <>Daftar <ArrowRight size={19} aria-hidden="true" /></>}</button>
               </form>
               <p className="privacy-note">Sudah punya akun? <Link href="/masuk/">Masuk di sini</Link>.</p>
             </>
